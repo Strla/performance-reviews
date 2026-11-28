@@ -1,7 +1,7 @@
 BINARY := bin/performance-reviews
 ACTIONLINT := go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 
-.PHONY: web generate build run test lint vuln up down
+.PHONY: web generate build run test lint actionlint vuln up down
 
 web:
 	cd web && pnpm install --frozen-lockfile && pnpm build
@@ -19,10 +19,12 @@ run: build
 test:
 	go test -race ./...
 
-lint:
+lint: actionlint
 	golangci-lint run
-	$(ACTIONLINT)
 	cd web && pnpm lint
+
+actionlint:
+	$(ACTIONLINT)
 
 vuln:
 	go tool govulncheck ./...

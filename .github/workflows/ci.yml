@@ -81,7 +81,7 @@ jobs:
           version: v2.15.0
 
       - name: Lint the workflow files
-        run: go tool actionlint
+        run: make actionlint
 
   image:
     runs-on: ubuntu-latest
@@ -127,11 +127,7 @@ jobs:
     steps:
       - name: Check that every job succeeded
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "Job results: $RESULTS"
-          for result in $RESULTS; do
-            if [ "$result" != success ]; then
-              exit 1
-            fi
-          done
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null
