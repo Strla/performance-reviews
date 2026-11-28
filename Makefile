@@ -1,5 +1,5 @@
 BINARY := bin/performance-reviews
-ACTIONLINT := go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+TOOL := go -C tools tool
 
 NODE_VERSION := $(shell cat .nvmrc)
 GO_VERSION := $(shell sed -n 's/^go \([0-9]*\.[0-9]*\).*/\1/p' go.mod)
@@ -30,7 +30,7 @@ lint: actionlint check-versions
 	cd web && pnpm lint
 
 actionlint:
-	$(ACTIONLINT)
+	$(TOOL) actionlint
 
 check-versions:
 	@test -n '$(NODE_VERSION)' -a -n '$(GO_VERSION)' -a -n '$(PNPM_VERSION)' -a -n '$(POSTGRES_IMAGE)' || (echo 'check-versions could not read a version from .nvmrc, go.mod, web/package.json or compose.yaml' && exit 1)
