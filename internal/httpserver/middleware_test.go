@@ -56,14 +56,14 @@ func (b *logBuffer) find(t *testing.T, msg string) map[string]any {
 	return nil
 }
 
-// newMiddlewareServer serves handler behind the same middleware chain as New.
+// newMiddlewareServer serves handler behind the middleware chain New uses.
 func newMiddlewareServer(t *testing.T, handler http.Handler) (*httptest.Server, *logBuffer) {
 	t.Helper()
 
 	logs := &logBuffer{}
 	logger := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-	server := httptest.NewServer(limitRequestBodies(logRequests(logger, setSecurityHeaders(recoverPanics(logger, handler)))))
+	server := httptest.NewServer(withMiddleware(logger, handler))
 	t.Cleanup(server.Close)
 
 	return server, logs
@@ -102,6 +102,10 @@ func TestRecoverPanics(t *testing.T) {
 	})
 	mux.HandleFunc("GET /abort", func(http.ResponseWriter, *http.Request) {
 		panic(http.ErrAbortHandler)
+	})
+	mux.HandleFunc("GET /api/broken", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=60")
+		panic("broken API handler")
 	})
 
 	t.Run("before writing answers with a 500 problem", func(t *testing.T) {
@@ -161,6 +165,23 @@ func TestRecoverPanics(t *testing.T) {
 		}
 		if access := logs.find(t, "request"); access == nil || access["status"] != float64(http.StatusOK) || access["aborted"] != true {
 			t.Errorf("access log = %v, want status 200 and aborted", access)
+		}
+	})
+
+	t.Run("an API panic keeps the API's no-store", func(t *testing.T) {
+		server, _ := newMiddlewareServer(t, mux)
+
+		response, err := doRequest(t, http.MethodGet, server.URL+"/api/broken", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer closeBody(t, response)
+
+		if response.StatusCode != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want %d", response.StatusCode, http.StatusInternalServerError)
+		}
+		if cacheControl := response.Header.Get("Cache-Control"); cacheControl != "no-store" {
+			t.Errorf("Cache-Control = %q, want no-store", cacheControl)
 		}
 	})
 

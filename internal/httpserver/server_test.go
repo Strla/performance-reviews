@@ -126,10 +126,10 @@ func TestRouting(t *testing.T) {
 		{name: "other static file is served", frontend: builtFrontend, method: http.MethodGet, path: "/favicon.svg", wantStatus: http.StatusOK, wantBody: "<svg/>"},
 		{name: "hidden file is not served", frontend: builtFrontend, method: http.MethodGet, path: "/.gitkeep", wantStatus: http.StatusOK, wantCacheControl: "no-cache", wantBody: builtIndex},
 		{name: "missing asset is not found", frontend: builtFrontend, method: http.MethodGet, path: "/assets/missing.js", wantStatus: http.StatusNotFound},
-		{name: "unknown API path is not found", frontend: builtFrontend, method: http.MethodGet, path: "/api/unknown", wantStatus: http.StatusNotFound, wantContentType: problemContentType},
-		{name: "any method on an unknown API path is not found", frontend: builtFrontend, method: http.MethodPost, path: "/api/unknown", wantStatus: http.StatusNotFound, wantContentType: problemContentType},
-		{name: "HEAD on an API route", frontend: builtFrontend, method: http.MethodHead, path: HealthPath, wantStatus: http.StatusOK},
-		{name: "wrong method on an API route", frontend: builtFrontend, method: http.MethodPost, path: HealthPath, wantStatus: http.StatusMethodNotAllowed, wantContentType: problemContentType, wantAllow: "GET, HEAD"},
+		{name: "unknown API path is not found", frontend: builtFrontend, method: http.MethodGet, path: "/api/unknown", wantStatus: http.StatusNotFound, wantCacheControl: "no-store", wantContentType: problemContentType},
+		{name: "any method on an unknown API path is not found", frontend: builtFrontend, method: http.MethodPost, path: "/api/unknown", wantStatus: http.StatusNotFound, wantCacheControl: "no-store", wantContentType: problemContentType},
+		{name: "HEAD on an API route", frontend: builtFrontend, method: http.MethodHead, path: HealthPath, wantStatus: http.StatusOK, wantCacheControl: "no-store"},
+		{name: "wrong method on an API route", frontend: builtFrontend, method: http.MethodPost, path: HealthPath, wantStatus: http.StatusMethodNotAllowed, wantCacheControl: "no-store", wantContentType: problemContentType, wantAllow: "GET, HEAD"},
 		{name: "wrong method on a page", frontend: builtFrontend, method: http.MethodPost, path: "/reviews/42", wantStatus: http.StatusMethodNotAllowed, wantContentType: "text/plain; charset=utf-8", wantAllow: "GET, HEAD"},
 		{name: "unbuilt frontend says so", frontend: fstest.MapFS{}, method: http.MethodGet, path: "/", wantStatus: http.StatusServiceUnavailable},
 	}
@@ -180,6 +180,29 @@ func TestSecurityHeaders(t *testing.T) {
 			if value := got.header.Get(name); value != want {
 				t.Errorf("%s: %s = %q, want %q", path, name, value, want)
 			}
+		}
+	}
+}
+
+func TestAPIResponsesAreNotCached(t *testing.T) {
+	server := newTestServer(t, fakeDatabase{}, builtFrontend)
+
+	tests := []struct {
+		method           string
+		path             string
+		wantCacheControl string
+	}{
+		{method: http.MethodGet, path: HealthPath, wantCacheControl: "no-store"},
+		{method: http.MethodGet, path: "/api/unknown", wantCacheControl: "no-store"},
+		{method: http.MethodPost, path: HealthPath, wantCacheControl: "no-store"},
+		{method: http.MethodGet, path: "/", wantCacheControl: "no-cache"},
+		{method: http.MethodGet, path: "/assets/app-1a2b3c.js", wantCacheControl: "public, max-age=31536000, immutable"},
+	}
+
+	for _, test := range tests {
+		got := send(t, test.method, server.URL+test.path)
+		if cacheControl := got.header.Get("Cache-Control"); cacheControl != test.wantCacheControl {
+			t.Errorf("%s %s: Cache-Control = %q, want %q", test.method, test.path, cacheControl, test.wantCacheControl)
 		}
 	}
 }

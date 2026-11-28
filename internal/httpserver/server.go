@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/strla/performance-reviews/internal/api"
 )
@@ -36,8 +37,13 @@ func New(db api.Pinger, frontend fs.FS, logger *slog.Logger) http.Handler {
 	root.Handle("/api/", apiRoutes(apiMux))
 	root.Handle("/", site)
 
-	// The body limit wraps net/http's own ResponseWriter, so an oversized body can also close the connection.
-	return limitRequestBodies(logRequests(logger, setSecurityHeaders(recoverPanics(logger, root))))
+	return withMiddleware(logger, root)
+}
+
+// withMiddleware wraps every response. The body limit wraps net/http's own ResponseWriter, so an oversized
+// body can also close the connection, and panics are recovered inside the headers and the access log.
+func withMiddleware(logger *slog.Logger, handler http.Handler) http.Handler {
+	return limitRequestBodies(logRequests(logger, setSecurityHeaders(recoverPanics(logger, handler))))
 }
 
 func setSecurityHeaders(next http.Handler) http.Handler {
@@ -47,6 +53,11 @@ func setSecurityHeaders(next http.Handler) http.Handler {
 		header.Set("X-Content-Type-Options", "nosniff")
 		header.Set("Referrer-Policy", "no-referrer")
 		header.Set("Cross-Origin-Opener-Policy", "same-origin")
+
+		// No cache, private or shared, may keep an API response, errors included.
+		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+			header.Set("Cache-Control", "no-store")
+		}
 
 		next.ServeHTTP(w, r)
 	})

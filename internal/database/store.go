@@ -36,21 +36,24 @@ func (s *Store) AsPerson(ctx context.Context, personID uuid.UUID, access pgx.TxA
 }
 
 // Anonymous runs fn in one transaction with no current person, for steps such as sign-in and setup
-// that happen before anyone is known. Row-level security then shows no person's rows.
+// that happen before anyone is known. Row-level security policies then see no current person.
 func (s *Store) Anonymous(ctx context.Context, access pgx.TxAccessMode, fn func(*db.Queries) error) error {
 	return s.inTransaction(ctx, nil, access, func(tx pgx.Tx) error {
 		return fn(s.queries.WithTx(tx))
 	})
 }
 
-// inTransaction sets the current person only for this transaction, so it never leaks to the next
-// request that borrows the same pooled connection.
+// inTransaction sets the current person, or clears it when personID is nil, only for this transaction,
+// so it never leaks to the next request that borrows the same pooled connection.
 func (s *Store) inTransaction(ctx context.Context, personID *uuid.UUID, access pgx.TxAccessMode, fn func(pgx.Tx) error) error {
+	current := ""
+	if personID != nil {
+		current = personID.String()
+	}
+
 	return pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{AccessMode: access}, func(tx pgx.Tx) error {
-		if personID != nil {
-			if _, err := tx.Exec(ctx, "SELECT set_config('app.user_id', $1, true)", personID.String()); err != nil {
-				return fmt.Errorf("set the current person: %w", err)
-			}
+		if _, err := tx.Exec(ctx, "SELECT set_config('app.user_id', $1, true)", current); err != nil {
+			return fmt.Errorf("set the current person: %w", err)
 		}
 
 		return fn(tx)

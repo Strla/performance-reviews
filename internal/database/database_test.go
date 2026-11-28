@@ -2,6 +2,7 @@ package database
 
 import (
 	"io"
+	"io/fs"
 	"net/url"
 	"os"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -91,13 +93,40 @@ func roleURL(t *testing.T, superuserURL, role string) string {
 func openPool(t *testing.T, url string) *pgxpool.Pool {
 	t.Helper()
 
-	pool, err := Open(t.Context(), url)
+	pool, err := open(t.Context(), url, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
 
 	return pool
+}
+
+// withPendingMigration returns the app's migrations plus one that has not been applied.
+func withPendingMigration(t *testing.T) fstest.MapFS {
+	t.Helper()
+
+	migrations, err := fs.Sub(migrationFiles, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	files := fstest.MapFS{}
+	err = fs.WalkDir(migrations, ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(migrations, path)
+		files[path] = &fstest.MapFile{Data: data}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	files["99999_pending.sql"] = &fstest.MapFile{Data: []byte("-- +goose Up\nSELECT 1;\n-- +goose Down\nSELECT 1;\n")}
+
+	return files
 }
 
 func tableExists(t *testing.T, pool *pgxpool.Pool, name string) bool {
@@ -115,8 +144,13 @@ func TestMigrate(t *testing.T) {
 	t.Parallel()
 	db := startPostgres(t)
 
-	if err := CheckMigrated(t.Context(), db.api); err == nil {
-		t.Fatal("CheckMigrated passed before any migration ran")
+	start := time.Now()
+	err := CheckMigrated(t.Context(), db.api)
+	if err == nil || !strings.Contains(err.Error(), "has not been migrated") {
+		t.Fatalf("CheckMigrated before migrating: err = %v, want \"has not been migrated\"", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Errorf("CheckMigrated took %v on an unmigrated database, want under a second", elapsed)
 	}
 
 	for attempt := 1; attempt <= 2; attempt++ {
@@ -131,6 +165,64 @@ func TestMigrate(t *testing.T) {
 
 	if err := CheckMigrated(t.Context(), db.api); err != nil {
 		t.Fatalf("CheckMigrated after migrating: %v", err)
+	}
+
+	err = checkMigrated(t.Context(), db.api, withPendingMigration(t))
+	if err == nil || !strings.Contains(err.Error(), "have not been applied") {
+		t.Fatalf("CheckMigrated with a pending migration: err = %v, want \"have not been applied\"", err)
+	}
+}
+
+func TestPoolSettings(t *testing.T) {
+	t.Parallel()
+	db := startPostgres(t)
+	ctx := t.Context()
+
+	setting := func(pool *pgxpool.Pool, name string) (value, source string) {
+		t.Helper()
+
+		err := pool.QueryRow(ctx, "SELECT current_setting($1), source FROM pg_settings WHERE name = $1", name).Scan(&value, &source)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return value, source
+	}
+
+	requestPool, err := OpenRequestPool(ctx, roleURL(t, db.superuserURL, "app_api"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(requestPool.Close)
+
+	for name, want := range map[string]string{
+		"statement_timeout":                   "15s",
+		"idle_in_transaction_session_timeout": "30s",
+		"transaction_timeout":                 "1min",
+	} {
+		if value, source := setting(requestPool, name); value != want || source != "client" {
+			t.Errorf("request pool %s = %s (from %s), want %s set by the app", name, value, source, want)
+		}
+	}
+
+	overridden, err := OpenRequestPool(ctx, roleURL(t, db.superuserURL, "app_api")+"&statement_timeout=5s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(overridden.Close)
+
+	if value, _ := setting(overridden, "statement_timeout"); value != "5s" {
+		t.Errorf("statement_timeout from the URL = %s, want 5s", value)
+	}
+
+	ownerPool, err := OpenOwnerPool(ctx, roleURL(t, db.superuserURL, "app_owner"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(ownerPool.Close)
+
+	if value, _ := setting(ownerPool, "lock_timeout"); value != "5s" {
+		t.Errorf("owner pool lock_timeout = %s, want 5s", value)
 	}
 }
 
@@ -195,6 +287,44 @@ func TestRoles(t *testing.T) {
 		}
 	})
 
+	t.Run("members of a superuser or a bypassing role fail the startup check", func(t *testing.T) {
+		statements := []string{
+			"CREATE ROLE superuser_member LOGIN PASSWORD 'member' IN ROLE postgres",
+			"CREATE ROLE bypasser NOLOGIN BYPASSRLS",
+			"CREATE ROLE bypasser_member LOGIN PASSWORD 'member' IN ROLE bypasser",
+			"GRANT CONNECT ON DATABASE app TO superuser_member, bypasser_member",
+		}
+		for _, statement := range statements {
+			if _, err := db.superuser.Exec(ctx, statement); err != nil {
+				t.Fatalf("%s: %v", statement, err)
+			}
+		}
+
+		for role, want := range map[string]string{"superuser_member": "superuser", "bypasser_member": "bypass row-level security"} {
+			memberURL, err := url.Parse(db.superuserURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			memberURL.User = url.UserPassword(role, "member")
+
+			err = CheckRequestRole(ctx, openPool(t, memberURL.String()))
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: err = %v, want it to mention %q", role, err, want)
+			}
+		}
+	})
+
+	t.Run("only app_owner may run migrations", func(t *testing.T) {
+		if err := CheckOwnerRole(ctx, db.owner); err != nil {
+			t.Errorf("app_owner: %v", err)
+		}
+		for name, pool := range map[string]*pgxpool.Pool{"app_api": db.api, "superuser": db.superuser} {
+			if err := CheckOwnerRole(ctx, pool); err == nil {
+				t.Errorf("%s passed the owner-role check", name)
+			}
+		}
+	})
+
 	t.Run("no role but the owner can change the schema", func(t *testing.T) {
 		for name, pool := range map[string]*pgxpool.Pool{"app_api": db.api, "app_worker": db.worker} {
 			_, err := pool.Exec(ctx, "CREATE TABLE intruder (id int)")
@@ -204,12 +334,25 @@ func TestRoles(t *testing.T) {
 		}
 	})
 
-	t.Run("each role has only the table privileges the migrations grant", func(t *testing.T) {
+	t.Run("only the grants the migrations make exist, on tables, columns and functions", func(t *testing.T) {
+		// Every privilege that anyone but the owner holds, PUBLIC included.
 		rows, err := db.owner.Query(ctx, `
-			SELECT c.relname || ' ' || a.grantee::regrole::text || ' ' || a.privilege_type
-			FROM pg_class c, aclexplode(c.relacl) a
-			WHERE c.relnamespace = 'public'::regnamespace
-			  AND a.grantee IN ('app_api'::regrole, 'app_worker'::regrole)
+			WITH grants AS (
+				SELECT c.relname AS object, a.grantee, a.privilege_type, c.relowner AS owner
+				FROM pg_class c, aclexplode(c.relacl) a
+				WHERE c.relnamespace = 'public'::regnamespace
+				UNION ALL
+				SELECT c.relname || '.' || att.attname, a.grantee, a.privilege_type, c.relowner
+				FROM pg_attribute att JOIN pg_class c ON c.oid = att.attrelid, aclexplode(att.attacl) a
+				WHERE c.relnamespace = 'public'::regnamespace
+				UNION ALL
+				SELECT p.proname || '()', a.grantee, a.privilege_type, p.proowner
+				FROM pg_proc p, aclexplode(p.proacl) a
+				WHERE p.pronamespace = 'public'::regnamespace
+			)
+			SELECT object || ' ' || CASE WHEN grantee = 0 THEN 'PUBLIC' ELSE grantee::regrole::text END || ' ' || privilege_type
+			FROM grants
+			WHERE grantee <> owner
 			ORDER BY 1`)
 		if err != nil {
 			t.Fatal(err)
@@ -221,6 +364,8 @@ func TestRoles(t *testing.T) {
 		}
 
 		want := []string{
+			"current_person_id() app_api EXECUTE",
+			"current_person_id() app_worker EXECUTE",
 			"goose_db_version app_api SELECT",
 			"people app_api INSERT",
 			"people app_api SELECT",
@@ -264,8 +409,11 @@ func TestRoles(t *testing.T) {
 			t.Fatalf("second bootstrap run exited %d: %s", code, out)
 		}
 
-		if err := db.api.Ping(ctx); err != nil {
-			t.Errorf("app_api cannot connect after the second run: %v", err)
+		// Fresh pools, so the roles log in with their passwords again.
+		for _, role := range []string{"app_owner", "app_api", "app_worker"} {
+			if err := openPool(t, roleURL(t, db.superuserURL, role)).Ping(ctx); err != nil {
+				t.Errorf("%s cannot log in after the second run: %v", role, err)
+			}
 		}
 	})
 }
