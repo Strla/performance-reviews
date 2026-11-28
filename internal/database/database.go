@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
+	"github.com/pressly/goose/v3/lock"
 )
 
 //go:embed migrations/*.sql
@@ -36,18 +37,27 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 }
 
 // Migrate applies every migration that has not run yet.
-func Migrate(ctx context.Context, pool *pgxpool.Pool) (err error) {
+func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	migrations, err := fs.Sub(migrationFiles, "migrations")
 	if err != nil {
 		return err
 	}
 
+	return migrate(ctx, pool, migrations)
+}
+
+func migrate(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS) (err error) {
 	db := stdlib.OpenDBFromPool(pool)
 	defer func() {
 		err = errors.Join(err, db.Close())
 	}()
 
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations)
+	locker, err := lock.NewPostgresSessionLocker()
+	if err != nil {
+		return fmt.Errorf("prepare migration lock: %w", err)
+	}
+
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations, goose.WithSessionLocker(locker))
 	if err != nil {
 		return fmt.Errorf("prepare migrations: %w", err)
 	}

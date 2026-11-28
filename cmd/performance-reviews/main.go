@@ -45,6 +45,7 @@ func run(args []string, logger *slog.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	context.AfterFunc(ctx, stop)
 
 	cfg := config.Load()
 
@@ -81,6 +82,9 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		Addr:              cfg.ListenAddr,
 		Handler:           httpserver.New(pool, frontend, logger),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
 
 	serveErr := make(chan error, 1)
@@ -116,7 +120,7 @@ func healthcheck(ctx context.Context, cfg config.Config) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
-	url := "http://" + localAddress(cfg.ListenAddr) + "/api/health"
+	url := "http://" + localAddress(cfg.ListenAddr) + httpserver.HealthPath
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err

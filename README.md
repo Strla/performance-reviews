@@ -12,18 +12,28 @@ Self-hosted, open-source performance reviews, 1:1s, goals and feedback, installe
 - **Feedback:** public praise and private feedback.
 - **Privacy:** visibility rules enforced in the server and again by Postgres row-level security; GDPR access-request export, retention and erasure.
 
-## Architecture
+## Built so far
+
+- One Go binary that runs migrations, serves the API and serves the embedded React frontend.
+- `GET /api/health`, defined in the OpenAPI contract, reporting whether the database answers.
+- Migrations that are safe when several instances start at once (Postgres advisory lock).
+- Security headers (strict Content-Security-Policy, nosniff, no referrer), request timeouts and body limits, JSON request logs.
+- Tests against a real Postgres in Docker, CI with the race detector, golangci-lint and govulncheck.
+
+## Target architecture
+
+The parts below the API are planned, not built yet.
 
 ```mermaid
 flowchart LR
     browser[Browser: React SPA] -->|JSON| api
     subgraph app[One Go binary]
         frontend[Embedded frontend]
-        api[HTTP API from OpenAPI] --> policy[Policy module] --> queries[Queries]
-        jobs[Job workers] --> queries
+        api[HTTP API from OpenAPI] --> policy[Policy module, planned] --> queries[Queries, planned]
+        jobs[Job workers, planned] --> queries
     end
     browser -->|loads| frontend
-    queries -->|SQL| db[(Postgres)]
+    queries -->|SQL, row-level security| db[(Postgres)]
 ```
 
 | Layer | Choice |
@@ -46,12 +56,13 @@ Open http://localhost:8080. The page reports whether the API and the database ar
 
 ## Development
 
-Requires Go 1.27 (the go command fetches the 1.27.4 toolchain that `go.mod` asks for), Node 24, pnpm and Docker.
+Requires Go 1.27 (the go command fetches the 1.27.4 toolchain that `go.mod` asks for), Node 24, pnpm, Docker and [golangci-lint v2.15.0](https://golangci-lint.run/docs/welcome/install/) for `make lint`.
 
 ```bash
+cp .env.example .env
 make web                                  # build the frontend into web/dist
-docker compose up db -d                   # start Postgres only
-cp .env.example .env && set -a && . ./.env && set +a
+docker compose up db -d                   # start Postgres only, on 127.0.0.1:55432 (DB_PORT in .env)
+set -a && . ./.env && set +a
 go run ./cmd/performance-reviews serve    # API and frontend on :8080
 ```
 
@@ -75,10 +86,10 @@ cmd/performance-reviews/ entry point and commands
 internal/api/            generated handlers and their implementation
 internal/config/         settings from environment variables
 internal/database/       connection pool and embedded migrations
-internal/httpserver/     routing, frontend serving, request logging
+internal/httpserver/     routing, frontend serving, security headers, error responses, request logging
 web/                     React frontend, embedded into the binary
 ```
 
 ## Licence
 
-[AGPL-3.0](LICENSE).
+[AGPL-3.0-only](LICENSE). To report a security issue, see [SECURITY.md](SECURITY.md).
