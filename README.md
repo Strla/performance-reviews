@@ -51,10 +51,37 @@ flowchart LR
 Requires Docker.
 
 ```bash
+cp .env.example .env
 docker compose up --build
 ```
 
-Open http://localhost:8080. The page reports whether the API and the database are healthy.
+Open http://localhost:8080. The page reports whether the API and the database are healthy. For anything beyond trying it out, replace the passwords in `.env` with your own (`openssl rand -hex 24`) before the first start.
+
+## Database roles
+
+The app never connects as a superuser. [`deploy/postgres/bootstrap.sql`](deploy/postgres/bootstrap.sql) creates three roles, and compose runs it when it creates the database volume:
+
+| Role | Used by | Can |
+| --- | --- | --- |
+| `app_owner` | the `migrate` command (`DATABASE_OWNER_URL`), run by the one-off `migrate` service | own the tables and change the schema |
+| `app_api` | the `serve` command (`DATABASE_URL`) | read and write only what each migration grants it |
+| `app_worker` | background jobs (planned) | the same, through its own grants |
+
+`serve` refuses to start if its role is a superuser, bypasses row-level security or owns tables, or if a migration has not been applied.
+
+To use your own Postgres instead (for example AWS RDS, Cloud SQL or Azure, where there is no superuser), create the database and run the script once as its admin:
+
+```bash
+psql -d postgres -c 'CREATE DATABASE app'
+APP_DB_OWNER_PASSWORD=... APP_DB_API_PASSWORD=... APP_DB_WORKER_PASSWORD=... psql -d app -f deploy/postgres/bootstrap.sql
+```
+
+The script only runs on a new volume. If you used compose before the roles existed, recreate the volume once. Every compose command, `down` included, needs the passwords, so create `.env` first:
+
+```bash
+cp .env.example .env
+docker compose down --volumes
+```
 
 ## Development
 
@@ -65,7 +92,8 @@ cp .env.example .env
 make web                                  # build the frontend into web/dist
 docker compose up db -d                   # start Postgres only, on 127.0.0.1:55432 (DB_PORT in .env)
 set -a && . ./.env && set +a
-go run ./cmd/performance-reviews serve    # API and frontend on :8080
+go run ./cmd/performance-reviews migrate  # as app_owner
+go run ./cmd/performance-reviews serve    # as app_api; API and frontend on :8080
 ```
 
 For frontend work, run `pnpm dev` in `web/`; Vite proxies `/api` to the Go server on port 8080.
@@ -78,16 +106,17 @@ For frontend work, run `pnpm dev` in `web/`; Vite proxies `/api` to the Go serve
 | `make generate` | regenerate the Go server code and the TypeScript client after editing `api/openapi.yaml` (run `make web` once first) |
 | `make build` | frontend plus a static binary in `bin/` |
 
-The binary has three commands: `serve` (migrate, then serve), `migrate`, and `healthcheck` (used by the container health check, since the image has no shell).
+The binary has three commands: `migrate` (as `app_owner`), `serve` (as `app_api`, once migrations have run), and `healthcheck` (used by the container health check, since the image has no shell).
 
 ## Project layout
 
 ```
 api/                     OpenAPI contract
 cmd/performance-reviews/ entry point and commands
+deploy/postgres/         database role setup script
 internal/api/            generated handlers and their implementation
 internal/config/         settings from environment variables
-internal/database/       connection pool and embedded migrations
+internal/database/       connection pools, embedded migrations and role checks
 internal/httpserver/     routing, frontend serving, security headers, error responses, request logging
 web/                     React frontend, embedded into the binary
 web/src/api/gen/         generated TypeScript client (do not edit)

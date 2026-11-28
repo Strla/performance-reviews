@@ -4,12 +4,14 @@ services:
     build: .
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgres://app:app@db:5432/app?sslmode=disable
+      DATABASE_URL: postgres://app_api:${APP_DB_API_PASSWORD}@db:5432/app?sslmode=disable
     ports:
       - "8080:8080"
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "/performance-reviews", "healthcheck"]
       interval: 10s
@@ -18,19 +20,32 @@ services:
       start_period: 10s
     stop_grace_period: 20s
 
+  # Runs the migrations as the table owner and exits, so the server never holds the owner's password.
+  migrate:
+    image: performance-reviews:local
+    command: ["migrate"]
+    environment:
+      DATABASE_OWNER_URL: postgres://app_owner:${APP_DB_OWNER_PASSWORD}@db:5432/app?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+
   db:
     image: postgres:19-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: app
-      POSTGRES_PASSWORD: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example)}
       POSTGRES_DB: app
+      APP_DB_OWNER_PASSWORD: ${APP_DB_OWNER_PASSWORD:?Set APP_DB_OWNER_PASSWORD in .env (copy .env.example)}
+      APP_DB_API_PASSWORD: ${APP_DB_API_PASSWORD:?Set APP_DB_API_PASSWORD in .env (copy .env.example)}
+      APP_DB_WORKER_PASSWORD: ${APP_DB_WORKER_PASSWORD:?Set APP_DB_WORKER_PASSWORD in .env (copy .env.example)}
     ports:
       - "127.0.0.1:${DB_PORT:-55432}:5432"
     volumes:
       - db-data:/var/lib/postgresql
+      - ./deploy/postgres/bootstrap.sql:/docker-entrypoint-initdb.d/10-bootstrap.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app -d app"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d app"]
       interval: 5s
       timeout: 5s
       retries: 10

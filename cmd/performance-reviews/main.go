@@ -23,8 +23,8 @@ import (
 const usage = `Usage: performance-reviews <command>
 
 Commands:
-  serve        run database migrations, then serve the app
-  migrate      run database migrations and exit
+  serve        serve the app as the app_api role (DATABASE_URL); migrations must have run
+  migrate      run database migrations as the app_owner role (DATABASE_OWNER_URL) and exit
   healthcheck  exit 0 when the running server reports healthy
 `
 
@@ -53,7 +53,7 @@ func run(args []string, logger *slog.Logger) error {
 	case "serve":
 		return serve(ctx, cfg, logger)
 	case "migrate":
-		return migrate(ctx, cfg)
+		return migrate(ctx, cfg, logger)
 	case "healthcheck":
 		return healthcheck(ctx, cfg)
 	default:
@@ -63,13 +63,21 @@ func run(args []string, logger *slog.Logger) error {
 }
 
 func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
+	if cfg.DatabaseURL == "" {
+		return errors.New("DATABASE_URL is not set")
+	}
+
 	pool, err := database.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
 
-	if err := database.Migrate(ctx, pool); err != nil {
+	if err := database.CheckRequestRole(ctx, pool); err != nil {
+		return err
+	}
+
+	if err := database.CheckMigrated(ctx, pool); err != nil {
 		return err
 	}
 
@@ -107,14 +115,23 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	return server.Shutdown(shutdownCtx)
 }
 
-func migrate(ctx context.Context, cfg config.Config) error {
-	pool, err := database.Open(ctx, cfg.DatabaseURL)
+func migrate(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
+	if cfg.DatabaseOwnerURL == "" {
+		return errors.New("DATABASE_OWNER_URL is not set")
+	}
+
+	pool, err := database.Open(ctx, cfg.DatabaseOwnerURL)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
 
-	return database.Migrate(ctx, pool)
+	if err := database.Migrate(ctx, pool); err != nil {
+		return err
+	}
+
+	logger.Info("database is up to date")
+	return nil
 }
 
 func healthcheck(ctx context.Context, cfg config.Config) error {

@@ -106,8 +106,10 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Start the app and its database
-        run: docker compose up --detach --wait --wait-timeout 120 --no-build
+      - name: Start the database, run the migrations and start the app
+        run: |
+          cp .env.example .env
+          docker compose up --detach --wait --wait-timeout 120 --no-build
 
       - name: Check the health endpoint
         run: curl --fail --silent --show-error --max-time 10 http://localhost:8080/api/health
