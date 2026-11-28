@@ -58,7 +58,7 @@ Open http://localhost:8080. The page reports whether the API and the database ar
 
 ## Development
 
-Requires Go 1.27 (the go command fetches the 1.27.4 toolchain that `go.mod` asks for), Node 24, pnpm 12 (it switches to the version in `web/package.json`), Docker and [golangci-lint v2.15.0](https://golangci-lint.run/docs/welcome/install/) for `make lint`.
+Requires Go 1.27 (the go command fetches the 1.27.4 toolchain that `go.mod` asks for), Node 26 (the version in `.nvmrc`, so `nvm use` picks it), pnpm 12 (it switches to the version in `web/package.json`), Docker and [golangci-lint v2.15.0](https://golangci-lint.run/docs/welcome/install/) for `make lint`.
 
 ```bash
 cp .env.example .env
