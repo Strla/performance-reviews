@@ -40,8 +40,9 @@ jobs:
           make web
           cd web && pnpm lint
 
+      # Only high and critical advisories block merges; audit.yml runs a full audit every week.
       - name: Check frontend dependencies for known vulnerabilities
-        run: cd web && pnpm audit
+        run: cd web && pnpm audit --audit-level=high
 
       - name: Check go.mod and go.sum are tidy
         run: go mod tidy -diff
@@ -83,8 +84,8 @@ jobs:
       - name: Lint the workflow files
         run: make actionlint
 
-      - name: Check the Docker image uses the Node version in .nvmrc
-        run: make check-node-version
+      - name: Check versions agree across the Dockerfile, go.mod, .nvmrc, package.json, compose and tests
+        run: make check-versions
 
   image:
     runs-on: ubuntu-latest
@@ -110,6 +111,13 @@ jobs:
 
       - name: Check the health endpoint
         run: curl --fail --silent --show-error --max-time 10 http://localhost:8080/api/health
+
+      - name: Check the page and one of its scripts are served
+        run: |
+          page=$(curl --fail --silent --show-error --max-time 10 http://localhost:8080/)
+          script=$(grep -o -m 1 '/assets/[^"]*\.js' <<< "$page")
+          test -n "$script"
+          curl --fail --silent --show-error --max-time 10 --output /dev/null "http://localhost:8080$script"
 
       - name: Show container state and logs
         if: failure()

@@ -47,7 +47,6 @@ components:
         type:
           description: A URI reference that identifies the problem type; "about:blank" means the HTTP status code says it all.
           type: string
-          default: about:blank
         title:
           description: A short summary of the problem type; for "about:blank", the HTTP status phrase.
           type: string

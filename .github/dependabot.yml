@@ -38,3 +38,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # A new Postgres major refuses to start on the old data volume; upgrade by hand with pg_upgrade,
+      # together with the image in internal/database/database_test.go.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]

@@ -6,7 +6,6 @@
  */
 import * as zod from "zod";
 
-export const problemTypeDefault = `about:blank`;
 export const problemStatusMin = 400;
 export const problemStatusMax = 599;
 
@@ -14,7 +13,6 @@ export const Problem = zod
   .object({
     type: zod
       .string()
-      .default(problemTypeDefault)
       .describe(
         'A URI reference that identifies the problem type; "about:blank" means the HTTP status code says it all.',
       ),
