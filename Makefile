@@ -1,4 +1,5 @@
 BINARY := bin/performance-reviews
+ACTIONLINT := go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 
 .PHONY: web generate build run test lint vuln up down
 
@@ -7,6 +8,7 @@ web:
 
 generate:
 	go generate ./...
+	cd web && pnpm generate:api
 
 build: web
 	CGO_ENABLED=0 go build -trimpath -o $(BINARY) ./cmd/performance-reviews
@@ -19,6 +21,7 @@ test:
 
 lint:
 	golangci-lint run
+	$(ACTIONLINT)
 	cd web && pnpm lint
 
 vuln:

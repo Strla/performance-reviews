@@ -1,15 +1,21 @@
-import { useEffect, useState } from 'react'
+import { useGetHealth } from './api/gen/health/health.ts'
+import type { GetHealthQueryError } from './api/gen/health/health.ts'
+import type { Health } from './api/gen/model/health.zod.ts'
 import './App.css'
-
-type Health = {
-  status: 'ok' | 'unavailable'
-  database: 'ok' | 'unreachable'
-}
 
 type HealthState =
   | { kind: 'loading' }
   | { kind: 'loaded'; health: Health }
   | { kind: 'failed' }
+
+function healthState(data: Health | undefined, error: GetHealthQueryError | null): HealthState {
+  if (error) {
+    const info = error.info
+    return info && 'database' in info ? { kind: 'loaded', health: info } : { kind: 'failed' }
+  }
+
+  return data ? { kind: 'loaded', health: data } : { kind: 'loading' }
+}
 
 function healthMessage(state: HealthState) {
   if (state.kind === 'loading') {
@@ -28,27 +34,8 @@ function healthMessage(state: HealthState) {
 }
 
 function App() {
-  const [state, setState] = useState<HealthState>({ kind: 'loading' })
-
-  useEffect(() => {
-    const controller = new AbortController()
-
-    async function loadHealth() {
-      try {
-        const response = await fetch('/api/health', { signal: controller.signal })
-        const health: Health = await response.json()
-        setState({ kind: 'loaded', health })
-      } catch {
-        if (!controller.signal.aborted) {
-          setState({ kind: 'failed' })
-        }
-      }
-    }
-
-    void loadHealth()
-
-    return () => controller.abort()
-  }, [])
+  const { data, error } = useGetHealth({ query: { retry: false } })
+  const state = healthState(data, error)
 
   return (
     <main>

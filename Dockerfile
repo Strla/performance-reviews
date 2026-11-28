@@ -1,9 +1,10 @@
 # syntax=docker/dockerfile:1
+# check=error=true
 
 FROM node:24-alpine AS web
 WORKDIR /src/web
-RUN npm install --global pnpm@12.9.1
-COPY web/package.json web/pnpm-lock.yaml ./
+RUN npm install --global pnpm@12.23.0
+COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY web/ ./
 RUN pnpm build
