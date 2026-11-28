@@ -17,9 +17,9 @@ Self-hosted, open-source performance reviews, 1:1s, goals and feedback, installe
 - One Go binary that runs migrations, serves the API and serves the embedded React frontend.
 - `GET /api/health`, defined in the OpenAPI contract, reporting whether the database answers.
 - A TypeScript client generated from the same contract: TanStack Query hooks and Zod schemas that check every response.
-- Errors as problem details (RFC 9457, `application/problem+json`), with internal causes logged, never sent.
+- API errors as problem details (RFC 9457, `application/problem+json`), including unknown routes, wrong methods, oversized bodies and handler panics, with internal causes logged, never sent.
 - Migrations that are safe when several instances start at once (Postgres advisory lock).
-- Security headers (strict Content-Security-Policy, nosniff, no referrer), request timeouts and body limits, JSON request logs.
+- Security headers (strict Content-Security-Policy, nosniff, no referrer), read and write timeouts, body limits, JSON request logs.
 - Tests against a real Postgres in Docker, CI with the race detector, golangci-lint, govulncheck, actionlint, checks that generated code and `go.mod` are up to date, and a smoke test that builds the image and starts it with Postgres.
 
 ## Target architecture

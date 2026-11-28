@@ -83,6 +83,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		Handler:           httpserver.New(pool, frontend, logger),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}

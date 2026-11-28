@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -116,6 +117,7 @@ func TestRouting(t *testing.T) {
 		wantStatus       int
 		wantCacheControl string
 		wantContentType  string
+		wantAllow        string
 		wantBody         string
 	}{
 		{name: "root serves index", frontend: builtFrontend, method: http.MethodGet, path: "/", wantStatus: http.StatusOK, wantCacheControl: "no-cache", wantBody: builtIndex},
@@ -125,8 +127,10 @@ func TestRouting(t *testing.T) {
 		{name: "hidden file is not served", frontend: builtFrontend, method: http.MethodGet, path: "/.gitkeep", wantStatus: http.StatusOK, wantCacheControl: "no-cache", wantBody: builtIndex},
 		{name: "missing asset is not found", frontend: builtFrontend, method: http.MethodGet, path: "/assets/missing.js", wantStatus: http.StatusNotFound},
 		{name: "unknown API path is not found", frontend: builtFrontend, method: http.MethodGet, path: "/api/unknown", wantStatus: http.StatusNotFound, wantContentType: problemContentType},
-		{name: "wrong method on an API route", frontend: builtFrontend, method: http.MethodPost, path: HealthPath, wantStatus: http.StatusMethodNotAllowed},
-		{name: "wrong method on a page", frontend: builtFrontend, method: http.MethodPost, path: "/reviews/42", wantStatus: http.StatusMethodNotAllowed},
+		{name: "any method on an unknown API path is not found", frontend: builtFrontend, method: http.MethodPost, path: "/api/unknown", wantStatus: http.StatusNotFound, wantContentType: problemContentType},
+		{name: "HEAD on an API route", frontend: builtFrontend, method: http.MethodHead, path: HealthPath, wantStatus: http.StatusOK},
+		{name: "wrong method on an API route", frontend: builtFrontend, method: http.MethodPost, path: HealthPath, wantStatus: http.StatusMethodNotAllowed, wantContentType: problemContentType, wantAllow: "GET, HEAD"},
+		{name: "wrong method on a page", frontend: builtFrontend, method: http.MethodPost, path: "/reviews/42", wantStatus: http.StatusMethodNotAllowed, wantContentType: "text/plain; charset=utf-8", wantAllow: "GET, HEAD"},
 		{name: "unbuilt frontend says so", frontend: fstest.MapFS{}, method: http.MethodGet, path: "/", wantStatus: http.StatusServiceUnavailable},
 	}
 
@@ -146,6 +150,10 @@ func TestRouting(t *testing.T) {
 
 			if contentType := got.header.Get("Content-Type"); test.wantContentType != "" && contentType != test.wantContentType {
 				t.Errorf("Content-Type = %q, want %q", contentType, test.wantContentType)
+			}
+
+			if allow := got.header.Get("Allow"); allow != test.wantAllow {
+				t.Errorf("Allow = %q, want %q", allow, test.wantAllow)
 			}
 
 			if test.wantBody != "" && got.body != test.wantBody {
@@ -188,11 +196,13 @@ func TestProblemResponses(t *testing.T) {
 		wantDetail string
 	}{
 		{
-			name:       "unknown API path",
-			handle:     apiNotFound,
-			wantStatus: http.StatusNotFound,
-			wantTitle:  "Not Found",
-			wantDetail: apiNotFoundDetail,
+			name: "request body too large",
+			handle: func(w http.ResponseWriter, r *http.Request) {
+				badRequestHandler(discard)(w, r, fmt.Errorf("can't decode JSON body: %w", &http.MaxBytesError{Limit: maxRequestBodyBytes}))
+			},
+			wantStatus: http.StatusRequestEntityTooLarge,
+			wantTitle:  "Request Entity Too Large",
+			wantDetail: "The request body must not exceed 1048576 bytes.",
 		},
 		{
 			name: "invalid request",
