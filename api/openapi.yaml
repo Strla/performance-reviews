@@ -1,0 +1,43 @@
+openapi: 3.1.0
+info:
+  title: Performance Reviews API
+  version: 0.1.0
+  license:
+    name: AGPL-3.0-only
+    identifier: AGPL-3.0-only
+paths:
+  /api/health:
+    get:
+      operationId: getHealth
+      summary: Report whether the server and its database are healthy
+      responses:
+        "200":
+          description: The server and its database are healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+        "503":
+          description: The database is unreachable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+components:
+  schemas:
+    Health:
+      type: object
+      required:
+        - status
+        - database
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+            - unavailable
+        database:
+          type: string
+          enum:
+            - ok
+            - unreachable

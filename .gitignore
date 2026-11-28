@@ -1,0 +1,15 @@
+/bin/
+/coverage.out
+.env
+
+/web/node_modules/
+/web/dist/*
+!/web/dist/.gitkeep
+/web/*.tsbuildinfo
+/web/tsconfig.*.tsbuildinfo
+
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log
