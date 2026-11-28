@@ -1,6 +1,11 @@
 package api
 
-import "context"
+import (
+	"context"
+	"time"
+)
+
+const databasePingTimeout = 2 * time.Second
 
 // Pinger reports whether the database answers.
 type Pinger interface {
@@ -19,8 +24,11 @@ func NewServer(db Pinger) *Server {
 	return &Server{db: db}
 }
 
-// GetHealth reports the server as healthy only when the database answers.
+// GetHealth reports the server as healthy only when the database answers in time.
 func (s *Server) GetHealth(ctx context.Context, _ GetHealthRequestObject) (GetHealthResponseObject, error) {
+	ctx, cancel := context.WithTimeout(ctx, databasePingTimeout)
+	defer cancel()
+
 	if err := s.db.Ping(ctx); err != nil {
 		return GetHealth503JSONResponse{Status: HealthStatusUnavailable, Database: HealthDatabaseUnreachable}, nil
 	}

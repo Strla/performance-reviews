@@ -50,11 +50,21 @@ func serveIndex(w http.ResponseWriter, dist fs.FS) {
 }
 
 func isFile(dist fs.FS, name string) bool {
-	if !fs.ValidPath(name) {
+	if !fs.ValidPath(name) || isHidden(name) {
 		return false
 	}
 
 	info, err := fs.Stat(dist, name)
 
 	return err == nil && !info.IsDir()
+}
+
+func isHidden(name string) bool {
+	for segment := range strings.SplitSeq(name, "/") {
+		if strings.HasPrefix(segment, ".") {
+			return true
+		}
+	}
+
+	return false
 }

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -20,10 +21,13 @@ func (f fakeDatabase) Ping(context.Context) error {
 	return f.err
 }
 
+const builtIndex = "<!doctype html><title>app</title>"
+
 var builtFrontend = fstest.MapFS{
-	"index.html":           {Data: []byte("<!doctype html><title>app</title>")},
+	"index.html":           {Data: []byte(builtIndex)},
 	"assets/app-1a2b3c.js": {Data: []byte("console.log('app')")},
 	"favicon.svg":          {Data: []byte("<svg/>")},
+	".gitkeep":             {Data: []byte("")},
 }
 
 func newTestServer(t *testing.T, db fakeDatabase, frontend fstest.MapFS) *httptest.Server {
@@ -41,10 +45,10 @@ type result struct {
 	body   string
 }
 
-func get(t *testing.T, url string) result {
+func send(t *testing.T, method, url string) result {
 	t.Helper()
 
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
+	request, err := http.NewRequestWithContext(t.Context(), method, url, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +86,7 @@ func TestHealth(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			server := newTestServer(t, fakeDatabase{err: test.databaseErr}, builtFrontend)
 
-			got := get(t, server.URL+"/api/health")
+			got := send(t, http.MethodGet, server.URL+HealthPath)
 
 			if got.status != test.wantStatus {
 				t.Fatalf("status = %d, want %d", got.status, test.wantStatus)
@@ -107,25 +111,29 @@ func TestRouting(t *testing.T) {
 	tests := []struct {
 		name             string
 		frontend         fstest.MapFS
+		method           string
 		path             string
 		wantStatus       int
 		wantCacheControl string
 		wantBody         string
 	}{
-		{name: "root serves index", frontend: builtFrontend, path: "/", wantStatus: http.StatusOK, wantCacheControl: "no-cache", wantBody: "<!doctype html><title>app</title>"},
-		{name: "client route falls back to index", frontend: builtFrontend, path: "/reviews/42", wantStatus: http.StatusOK, wantCacheControl: "no-cache", wantBody: "<!doctype html><title>app</title>"},
-		{name: "hashed asset is cached for a year", frontend: builtFrontend, path: "/assets/app-1a2b3c.js", wantStatus: http.StatusOK, wantCacheControl: "public, max-age=31536000, immutable", wantBody: "console.log('app')"},
-		{name: "other static file is served", frontend: builtFrontend, path: "/favicon.svg", wantStatus: http.StatusOK, wantBody: "<svg/>"},
-		{name: "missing asset is not found", frontend: builtFrontend, path: "/assets/missing.js", wantStatus: http.StatusNotFound},
-		{name: "unknown API path is not found", frontend: builtFrontend, path: "/api/unknown", wantStatus: http.StatusNotFound},
-		{name: "unbuilt frontend says so", frontend: fstest.MapFS{}, path: "/", wantStatus: http.StatusServiceUnavailable},
+		{name: "root serves index", frontend: builtFrontend, method: http.MethodGet, path: "/", wantStatus: http.StatusOK, wantCacheControl: "no-cache", wantBody: builtIndex},
+		{name: "client route falls back to index", frontend: builtFrontend, method: http.MethodGet, path: "/reviews/42", wantStatus: http.StatusOK, wantCacheControl: "no-cache", wantBody: builtIndex},
+		{name: "hashed asset is cached for a year", frontend: builtFrontend, method: http.MethodGet, path: "/assets/app-1a2b3c.js", wantStatus: http.StatusOK, wantCacheControl: "public, max-age=31536000, immutable", wantBody: "console.log('app')"},
+		{name: "other static file is served", frontend: builtFrontend, method: http.MethodGet, path: "/favicon.svg", wantStatus: http.StatusOK, wantBody: "<svg/>"},
+		{name: "hidden file is not served", frontend: builtFrontend, method: http.MethodGet, path: "/.gitkeep", wantStatus: http.StatusOK, wantCacheControl: "no-cache", wantBody: builtIndex},
+		{name: "missing asset is not found", frontend: builtFrontend, method: http.MethodGet, path: "/assets/missing.js", wantStatus: http.StatusNotFound},
+		{name: "unknown API path is not found", frontend: builtFrontend, method: http.MethodGet, path: "/api/unknown", wantStatus: http.StatusNotFound, wantBody: `{"message":"No API route matches this path."}` + "\n"},
+		{name: "wrong method on an API route", frontend: builtFrontend, method: http.MethodPost, path: HealthPath, wantStatus: http.StatusMethodNotAllowed},
+		{name: "wrong method on a page", frontend: builtFrontend, method: http.MethodPost, path: "/reviews/42", wantStatus: http.StatusMethodNotAllowed},
+		{name: "unbuilt frontend says so", frontend: fstest.MapFS{}, method: http.MethodGet, path: "/", wantStatus: http.StatusServiceUnavailable},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			server := newTestServer(t, fakeDatabase{}, test.frontend)
 
-			got := get(t, server.URL+test.path)
+			got := send(t, test.method, server.URL+test.path)
 
 			if got.status != test.wantStatus {
 				t.Fatalf("status = %d, want %d", got.status, test.wantStatus)
@@ -139,5 +147,42 @@ func TestRouting(t *testing.T) {
 				t.Errorf("body = %q, want %q", got.body, test.wantBody)
 			}
 		})
+	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	server := newTestServer(t, fakeDatabase{}, builtFrontend)
+
+	wantHeaders := map[string]string{
+		"Content-Security-Policy":    contentSecurityPolicy,
+		"X-Content-Type-Options":     "nosniff",
+		"Referrer-Policy":            "no-referrer",
+		"Cross-Origin-Opener-Policy": "same-origin",
+	}
+
+	for _, path := range []string{"/", HealthPath, "/api/unknown"} {
+		got := send(t, http.MethodGet, server.URL+path)
+
+		for name, want := range wantHeaders {
+			if value := got.header.Get(name); value != want {
+				t.Errorf("%s: %s = %q, want %q", path, name, value, want)
+			}
+		}
+	}
+}
+
+func TestInternalErrorHidesDetails(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, HealthPath, nil)
+	secret := "password authentication failed for user app"
+
+	internalErrorHandler(slog.New(slog.DiscardHandler))(recorder, request, errors.New(secret))
+
+	if recorder.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusInternalServerError)
+	}
+
+	if body := recorder.Body.String(); strings.Contains(body, secret) || !strings.Contains(body, internalErrorMessage) {
+		t.Fatalf("body = %q, want the generic message without the error details", body)
 	}
 }
