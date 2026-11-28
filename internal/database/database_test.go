@@ -26,11 +26,12 @@ var rolePasswords = map[string]string{
 
 // testDatabase is a Postgres container set up by the real bootstrap script, with a pool per role.
 type testDatabase struct {
-	container *postgres.PostgresContainer
-	superuser *pgxpool.Pool
-	owner     *pgxpool.Pool
-	api       *pgxpool.Pool
-	worker    *pgxpool.Pool
+	container    *postgres.PostgresContainer
+	superuserURL string
+	superuser    *pgxpool.Pool
+	owner        *pgxpool.Pool
+	api          *pgxpool.Pool
+	worker       *pgxpool.Pool
 }
 
 func startPostgres(t *testing.T) *testDatabase {
@@ -66,11 +67,12 @@ func startPostgres(t *testing.T) *testDatabase {
 	}
 
 	return &testDatabase{
-		container: container,
-		superuser: openPool(t, superuserURL),
-		owner:     openPool(t, roleURL(t, superuserURL, "app_owner")),
-		api:       openPool(t, roleURL(t, superuserURL, "app_api")),
-		worker:    openPool(t, roleURL(t, superuserURL, "app_worker")),
+		container:    container,
+		superuserURL: superuserURL,
+		superuser:    openPool(t, superuserURL),
+		owner:        openPool(t, roleURL(t, superuserURL, "app_owner")),
+		api:          openPool(t, roleURL(t, superuserURL, "app_api")),
+		worker:       openPool(t, roleURL(t, superuserURL, "app_worker")),
 	}
 }
 
@@ -220,6 +222,9 @@ func TestRoles(t *testing.T) {
 
 		want := []string{
 			"goose_db_version app_api SELECT",
+			"people app_api INSERT",
+			"people app_api SELECT",
+			"people app_api UPDATE",
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("privileges = %q, want %q", got, want)

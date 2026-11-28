@@ -9,6 +9,14 @@ updates:
       go-dependencies:
         patterns: ["*"]
 
+  - package-ecosystem: gomod
+    directory: /tools
+    schedule:
+      interval: weekly
+    groups:
+      tools:
+        patterns: ["*"]
+
   - package-ecosystem: npm
     directory: /web
     schedule:
