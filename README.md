@@ -16,11 +16,11 @@ Self-hosted, open-source performance reviews, 1:1s, goals and feedback, installe
 
 - One Go binary that runs migrations, serves the API and serves the embedded React frontend.
 - `GET /api/health`, defined in the OpenAPI contract, reporting whether the database answers.
-- A TypeScript client generated from the same contract: TanStack Query hooks and Zod schemas that check every response.
+- A TypeScript client generated from the same contract: TanStack Query hooks, and Zod schemas that check every successful response (the page checks error bodies with the same schemas).
 - API errors as problem details (RFC 9457, `application/problem+json`), including unknown routes, wrong methods, oversized bodies and handler panics, with internal causes logged, never sent.
 - Migrations that are safe when several instances start at once (Postgres advisory lock).
 - Security headers (strict Content-Security-Policy, nosniff, no referrer), read and write timeouts, body limits, JSON request logs.
-- Tests against a real Postgres in Docker, CI with the race detector, golangci-lint, govulncheck, actionlint, checks that generated code and `go.mod` are up to date, and a smoke test that builds the image and starts it with Postgres.
+- Tests against a real Postgres in Docker, CI with the race detector, golangci-lint, govulncheck, actionlint, oxlint, `pnpm audit`, checks that generated code, `go.mod` and the versions across files agree, and a smoke test that builds the image, starts it with Postgres and loads the page. A weekly workflow audits every frontend dependency.
 
 ## Target architecture
 
@@ -72,8 +72,8 @@ For frontend work, run `pnpm dev` in `web/`; Vite proxies `/api` to the Go serve
 
 | Command | What it does |
 | --- | --- |
-| `make test` | Go tests with the race detector; database tests start Postgres in Docker |
-| `make lint` | golangci-lint, actionlint and oxlint |
+| `make test` | Go tests with the race detector; database tests start Postgres in Docker, and without Docker they are skipped (in CI they fail) |
+| `make lint` | golangci-lint, actionlint, `make check-versions` (Node, Go, pnpm and Postgres versions agree across files) and oxlint |
 | `make vuln` | govulncheck |
 | `make generate` | regenerate the Go server code and the TypeScript client after editing `api/openapi.yaml` (run `make web` once first) |
 | `make build` | frontend plus a static binary in `bin/` |

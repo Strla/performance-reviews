@@ -1,6 +1,7 @@
 package database
 
 import (
+	"os"
 	"sync"
 	"testing"
 	"testing/fstest"
@@ -12,7 +13,11 @@ import (
 
 func startPostgres(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	testcontainers.SkipIfProviderIsNotHealthy(t)
+
+	// Skip without Docker locally, but fail in CI, where a skipped test would look like a pass.
+	if os.Getenv("CI") == "" {
+		testcontainers.SkipIfProviderIsNotHealthy(t)
+	}
 
 	ctx := t.Context()
 

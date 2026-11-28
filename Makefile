@@ -1,8 +1,12 @@
 BINARY := bin/performance-reviews
 ACTIONLINT := go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-NODE_VERSION := $(shell cat .nvmrc)
 
-.PHONY: web generate build run test lint actionlint check-node-version vuln up down
+NODE_VERSION := $(shell cat .nvmrc)
+GO_VERSION := $(shell sed -n 's/^go \([0-9]*\.[0-9]*\).*/\1/p' go.mod)
+PNPM_VERSION := $(shell sed -n 's/.*"packageManager": "pnpm@\([^"]*\)".*/\1/p' web/package.json)
+POSTGRES_IMAGE := $(shell sed -n 's/^ *image: \(postgres:[^ ]*\)$$/\1/p' compose.yaml)
+
+.PHONY: web generate build run test lint actionlint check-versions vuln up down
 
 web:
 	cd web && pnpm install --frozen-lockfile && pnpm build
@@ -20,15 +24,19 @@ run: build
 test:
 	go test -race ./...
 
-lint: actionlint check-node-version
+lint: actionlint check-versions
 	golangci-lint run
 	cd web && pnpm lint
 
 actionlint:
 	$(ACTIONLINT)
 
-check-node-version:
-	@grep -qx 'FROM node:$(NODE_VERSION)-alpine AS web' Dockerfile || (echo 'The Dockerfile does not use node:$(NODE_VERSION)-alpine, the version in .nvmrc' && exit 1)
+check-versions:
+	@test -n '$(NODE_VERSION)' -a -n '$(GO_VERSION)' -a -n '$(PNPM_VERSION)' -a -n '$(POSTGRES_IMAGE)' || (echo 'check-versions could not read a version from .nvmrc, go.mod, web/package.json or compose.yaml' && exit 1)
+	@grep -qx 'FROM node:$(NODE_VERSION)-alpine AS web' Dockerfile || (echo 'The Dockerfile does not use node:$(NODE_VERSION)-alpine, the Node version in .nvmrc' && exit 1)
+	@grep -qx 'FROM golang:$(GO_VERSION)-alpine AS build' Dockerfile || (echo 'The Dockerfile does not use golang:$(GO_VERSION)-alpine, the Go version in go.mod' && exit 1)
+	@grep -qx 'RUN npm install --global pnpm@$(PNPM_VERSION)' Dockerfile || (echo 'The Dockerfile does not install pnpm@$(PNPM_VERSION), the version in web/package.json' && exit 1)
+	@grep -qF '"$(POSTGRES_IMAGE)"' internal/database/database_test.go || (echo 'The database tests do not use $(POSTGRES_IMAGE), the image in compose.yaml' && exit 1)
 
 vuln:
 	go tool govulncheck ./...

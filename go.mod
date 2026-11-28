@@ -1,6 +1,8 @@
 module github.com/strla/performance-reviews
 
-go 1.27.4
+go 1.27.0
+
+toolchain go1.27.4
 
 tool (
 	github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen
