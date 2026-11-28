@@ -78,12 +78,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # The test job alone writes the Go cache: both jobs would use the same key, and the lint job,
+      # which finishes first, would save a cache without the test job's race-detector builds.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache-dependency-path: |
-            go.sum
-            tools/go.sum
+          cache: false
 
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
@@ -120,14 +120,14 @@ jobs:
           docker compose up --detach --wait --wait-timeout 120 --no-build
 
       - name: Check the health endpoint
-        run: curl --fail --silent --show-error --max-time 10 http://localhost:8080/api/health
+        run: curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8080/api/health
 
       - name: Check the page and one of its scripts are served
         run: |
-          page=$(curl --fail --silent --show-error --max-time 10 http://localhost:8080/)
+          page=$(curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8080/)
           script=$(grep -o -m 1 '/assets/[^"]*\.js' <<< "$page")
           test -n "$script"
-          curl --fail --silent --show-error --max-time 10 --output /dev/null "http://localhost:8080$script"
+          curl --fail --silent --show-error --max-time 10 --output /dev/null "http://127.0.0.1:8080$script"
 
       - name: Show container state and logs
         if: failure()

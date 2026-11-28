@@ -6,12 +6,17 @@ import './App.css'
 type HealthState =
   | { kind: 'loading' }
   | { kind: 'loaded'; health: Health }
-  | { kind: 'failed' }
+  | { kind: 'failed'; answered: boolean }
 
 function healthState(data: Health | undefined, error: GetHealthQueryError | null): HealthState {
   if (error) {
     const reported = Health.safeParse(error.info)
-    return reported.success ? { kind: 'loaded', health: reported.data } : { kind: 'failed' }
+    if (reported.success) {
+      return { kind: 'loaded', health: reported.data }
+    }
+
+    // The generated client sets status only when the server answered with an error.
+    return { kind: 'failed', answered: error.status !== undefined }
   }
 
   return data ? { kind: 'loaded', health: data } : { kind: 'loading' }
@@ -23,7 +28,7 @@ function healthMessage(state: HealthState) {
   }
 
   if (state.kind === 'failed') {
-    return 'The API is not reachable.'
+    return state.answered ? 'The API reported an error.' : 'The API is not reachable.'
   }
 
   if (state.health.database === 'unreachable') {
