@@ -9,7 +9,7 @@ services:
     # Only this machine can connect: Docker's published ports bypass host firewalls such as ufw, and the
     # app speaks plain HTTP. Put a TLS reverse proxy in front to serve others (see the README).
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
     depends_on:
       db:
         condition: service_healthy

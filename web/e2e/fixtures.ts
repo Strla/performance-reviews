@@ -1,0 +1,56 @@
+import { execFileSync } from 'node:child_process'
+import { test as base, expect } from '@playwright/test'
+
+// Every test fails if the page logs an error or a warning, throws, or breaks the Content-Security-Policy.
+// Chromium does not log CSP violations of inline styles and scripts to the console, so the page reports them.
+export const test = base.extend<{ browserProblems: string[] }>({
+  browserProblems: [
+    async ({ page }, use) => {
+      const problems: string[] = []
+
+      page.on('console', (message) => {
+        if (message.type() !== 'error' && message.type() !== 'warning') {
+          return
+        }
+        // Chromium logs every failed response; a signed-out visitor's GET /api/me answers 401 on purpose.
+        if (message.text().includes('status of 401') && new URL(message.location().url).pathname === '/api/me') {
+          return
+        }
+        problems.push(`console.${message.type()}: ${message.text()} (${message.location().url})`)
+      })
+      page.on('pageerror', (error) => problems.push(`uncaught: ${error.message}`))
+
+      await page.exposeFunction('reportCspViolation', (text: string) => problems.push(text))
+      await page.addInitScript(() => {
+        document.addEventListener('securitypolicyviolation', (event) => {
+          const report = (window as unknown as { reportCspViolation: (text: string) => Promise<void> }).reportCspViolation
+          void report(`CSP violation: ${event.effectiveDirective} blocked ${event.blockedURI || 'inline'} (${event.sourceFile}:${event.lineNumber})`)
+        })
+      })
+
+      await use(problems)
+
+      expect(problems, 'console errors and warnings, uncaught exceptions and CSP violations').toEqual([])
+    },
+    { auto: true },
+  ],
+})
+
+export { expect }
+
+// Runs an admin command in the compose stack, as people do, and returns the link it prints. It uses the
+// environment's COMPOSE_PROJECT_NAME, so it reaches the stack the tests run against.
+export function adminLink(...args: string[]): string {
+  const output = execFileSync('docker', ['compose', 'run', '--rm', '--no-deps', '--no-TTY', 'migrate', 'admin', ...args], {
+    cwd: new URL('../..', import.meta.url),
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+
+  const link = output.trim()
+  if (!/^https?:\/\/\S+#token=[\w-]+$/.test(link)) {
+    throw new Error(`admin ${args.join(' ')} printed ${JSON.stringify(output)}, not a link`)
+  }
+
+  return link
+}

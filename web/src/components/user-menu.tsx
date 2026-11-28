@@ -1,0 +1,89 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
+import { ChevronsUpDownIcon, LogOutIcon, MonitorIcon, MoonIcon, SunIcon } from 'lucide-react'
+import type { ReactElement } from 'react'
+import { useTranslation } from 'react-i18next'
+import { signOut } from '@/api/gen/auth/auth.ts'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { initials } from '@/lib/initials'
+import { forgetSession, meQueryOptions } from '@/lib/session'
+import { setTheme, useTheme, type Theme } from '@/lib/theme'
+
+// The signed-in person's menu: who they are, the theme and signing out. `trigger` is the element that opens it.
+export function UserMenu({ trigger }: { trigger: ReactElement }) {
+  const { t } = useTranslation()
+  const { data: me } = useQuery(meQueryOptions)
+  const theme = useTheme()
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const signOutMutation = useMutation({
+    mutationFn: () => signOut(),
+    onSuccess: async () => {
+      forgetSession(queryClient)
+      await navigate({ to: '/sign-in', replace: true })
+    },
+  })
+
+  if (!me) {
+    return null
+  }
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={trigger} aria-label={t('account.menu')}>
+        <Avatar className="size-8 rounded-md">
+          <AvatarFallback className="rounded-md text-xs">{initials(me.name)}</AvatarFallback>
+        </Avatar>
+        <span className="grid flex-1 text-left text-sm leading-tight">
+          <span className="truncate font-medium">{me.name}</span>
+          <span className="truncate text-xs text-muted-foreground">{me.email}</span>
+        </span>
+        <ChevronsUpDownIcon className="ml-auto size-4" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="right" align="end" className="min-w-56">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel className="font-normal">
+            <span className="block truncate text-sm font-medium text-foreground">{me.name}</span>
+            <span className="block truncate text-xs">
+              {me.email} · {t(`account.role.${me.role}`)}
+            </span>
+          </DropdownMenuLabel>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{t('theme.label')}</DropdownMenuLabel>
+          <DropdownMenuRadioGroup value={theme} onValueChange={(value) => setTheme(value as Theme)}>
+            <DropdownMenuRadioItem value="light">
+              <SunIcon />
+              {t('theme.light')}
+            </DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="dark">
+              <MoonIcon />
+              {t('theme.dark')}
+            </DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="system">
+              <MonitorIcon />
+              {t('theme.system')}
+            </DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => signOutMutation.mutate()} disabled={signOutMutation.isPending}>
+          <LogOutIcon />
+          {t('account.signOut')}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}

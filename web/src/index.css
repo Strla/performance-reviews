@@ -1,18 +1,225 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/inter";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+    --font-heading: var(--font-sans);
+    --font-sans: 'Inter Variable', sans-serif;
+    --color-sidebar-ring: var(--sidebar-ring);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar: var(--sidebar);
+    --color-chart-5: var(--chart-5);
+    --color-chart-4: var(--chart-4);
+    --color-chart-3: var(--chart-3);
+    --color-chart-2: var(--chart-2);
+    --color-chart-1: var(--chart-1);
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+    --radius-sm: calc(var(--radius) * 0.6);
+    --radius-md: calc(var(--radius) * 0.8);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) * 1.4);
+    --radius-2xl: calc(var(--radius) * 1.8);
+    --radius-3xl: calc(var(--radius) * 2.2);
+    --radius-4xl: calc(var(--radius) * 2.6);
+}
+
 :root {
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  line-height: 1.5;
-  color-scheme: light dark;
-  color: #1f2328;
-  background-color: #ffffff;
+    --background: oklch(1 0 0);
+    --foreground: oklch(0.145 0 0);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.145 0 0);
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.145 0 0);
+    --primary: oklch(0.488 0.243 264.376);
+    --primary-foreground: oklch(0.97 0.014 254.604);
+    --secondary: oklch(0.967 0.001 286.375);
+    --secondary-foreground: oklch(0.21 0.006 285.885);
+    --muted: oklch(0.97 0 0);
+    --muted-foreground: oklch(0.556 0 0);
+    --accent: oklch(0.97 0 0);
+    --accent-foreground: oklch(0.205 0 0);
+    --destructive: oklch(0.577 0.245 27.325);
+    --border: oklch(0.922 0 0);
+    --input: oklch(0.922 0 0);
+    --ring: oklch(0.708 0 0);
+    --chart-1: oklch(0.809 0.105 251.813);
+    --chart-2: oklch(0.623 0.214 259.815);
+    --chart-3: oklch(0.546 0.245 262.881);
+    --chart-4: oklch(0.488 0.243 264.376);
+    --chart-5: oklch(0.424 0.199 265.638);
+    --radius: 0.625rem;
+    --sidebar: oklch(0.985 0 0);
+    --sidebar-foreground: oklch(0.145 0 0);
+    --sidebar-primary: oklch(0.546 0.245 262.881);
+    --sidebar-primary-foreground: oklch(0.97 0.014 254.604);
+    --sidebar-accent: oklch(0.97 0 0);
+    --sidebar-accent-foreground: oklch(0.205 0 0);
+    --sidebar-border: oklch(0.922 0 0);
+    --sidebar-ring: oklch(0.708 0 0);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color: #e6edf3;
-    background-color: #0d1117;
-  }
+.dark {
+    --background: oklch(0.145 0 0);
+    --foreground: oklch(0.985 0 0);
+    --card: oklch(0.205 0 0);
+    --card-foreground: oklch(0.985 0 0);
+    --popover: oklch(0.205 0 0);
+    --popover-foreground: oklch(0.985 0 0);
+    --primary: oklch(0.424 0.199 265.638);
+    --primary-foreground: oklch(0.97 0.014 254.604);
+    --secondary: oklch(0.274 0.006 286.033);
+    --secondary-foreground: oklch(0.985 0 0);
+    --muted: oklch(0.269 0 0);
+    --muted-foreground: oklch(0.708 0 0);
+    --accent: oklch(0.269 0 0);
+    --accent-foreground: oklch(0.985 0 0);
+    --destructive: oklch(0.704 0.191 22.216);
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: oklch(0.556 0 0);
+    --chart-1: oklch(0.809 0.105 251.813);
+    --chart-2: oklch(0.623 0.214 259.815);
+    --chart-3: oklch(0.546 0.245 262.881);
+    --chart-4: oklch(0.488 0.243 264.376);
+    --chart-5: oklch(0.424 0.199 265.638);
+    --sidebar: oklch(0.205 0 0);
+    --sidebar-foreground: oklch(0.985 0 0);
+    --sidebar-primary: oklch(0.623 0.214 259.815);
+    --sidebar-primary-foreground: oklch(0.97 0.014 254.604);
+    --sidebar-accent: oklch(0.269 0 0);
+    --sidebar-accent-foreground: oklch(0.985 0 0);
+    --sidebar-border: oklch(1 0 0 / 10%);
+    --sidebar-ring: oklch(0.556 0 0);
 }
 
-body {
-  margin: 0;
+/* Status colours, used as named tokens and never as raw palette classes (bg-green-600 and the like):
+     success    goals on track       warning    goals at risk
+     danger     goals behind         highlight  recognition
+     inactive   neutral or inactive
+   Each has a solid colour for dots, bars, chart marks and icons (bg-success), text on that solid
+   (text-success-foreground), and a subtle pair for pills and banners (bg-success-subtle with
+   text-success-subtle-foreground). Coloured text elsewhere also uses -subtle-foreground: the solid amber and
+   the dark-mode gray are too light for text. Statuses default to subtle pills with a label; colour alone
+   never carries the meaning.
+   danger is a status and destructive (from shadcn) is for actions and errors; they share a red today, but
+   are separate so either can change alone.
+   Values come from Tailwind's palette, except the light warning (darker, so it still shows on a muted
+   track) and the dark highlight-subtle (calmer than violet-950); every text pair is at least 4.5:1 and
+   every solid at least 3:1 against the page, in both themes. */
+
+@theme inline {
+    --color-success: var(--success);
+    --color-success-foreground: var(--success-foreground);
+    --color-success-subtle: var(--success-subtle);
+    --color-success-subtle-foreground: var(--success-subtle-foreground);
+    --color-warning: var(--warning);
+    --color-warning-foreground: var(--warning-foreground);
+    --color-warning-subtle: var(--warning-subtle);
+    --color-warning-subtle-foreground: var(--warning-subtle-foreground);
+    --color-danger: var(--danger);
+    --color-danger-foreground: var(--danger-foreground);
+    --color-danger-subtle: var(--danger-subtle);
+    --color-danger-subtle-foreground: var(--danger-subtle-foreground);
+    --color-highlight: var(--highlight);
+    --color-highlight-foreground: var(--highlight-foreground);
+    --color-highlight-subtle: var(--highlight-subtle);
+    --color-highlight-subtle-foreground: var(--highlight-subtle-foreground);
+    --color-inactive: var(--inactive);
+    --color-inactive-foreground: var(--inactive-foreground);
+    --color-inactive-subtle: var(--inactive-subtle);
+    --color-inactive-subtle-foreground: var(--inactive-subtle-foreground);
+}
+
+:root {
+    --success: oklch(0.527 0.154 150.069);
+    --success-foreground: oklch(0.982 0.018 155.826);
+    --success-subtle: oklch(0.962 0.044 156.743);
+    --success-subtle-foreground: oklch(0.448 0.119 151.328);
+    --warning: oklch(0.65 0.17 60);
+    --warning-foreground: oklch(0.24 0.06 46);
+    --warning-subtle: oklch(0.962 0.059 95.617);
+    --warning-subtle-foreground: oklch(0.473 0.137 46.201);
+    --danger: oklch(0.577 0.245 27.325);
+    --danger-foreground: oklch(1 0 0);
+    --danger-subtle: oklch(0.936 0.032 17.717);
+    --danger-subtle-foreground: oklch(0.505 0.213 27.518);
+    --highlight: oklch(0.541 0.281 293.009);
+    --highlight-foreground: oklch(0.969 0.016 293.756);
+    --highlight-subtle: oklch(0.943 0.029 294.588);
+    --highlight-subtle-foreground: oklch(0.491 0.27 292.581);
+    --inactive: oklch(0.556 0 0);
+    --inactive-foreground: oklch(1 0 0);
+    --inactive-subtle: oklch(0.97 0 0);
+    --inactive-subtle-foreground: oklch(0.439 0 0);
+}
+
+.dark {
+    --success: oklch(0.723 0.219 149.579);
+    --success-foreground: oklch(0.266 0.065 152.934);
+    --success-subtle: oklch(0.266 0.065 152.934);
+    --success-subtle-foreground: oklch(0.871 0.15 154.449);
+    --warning: oklch(0.769 0.188 70.08);
+    --warning-foreground: oklch(0.279 0.077 45.635);
+    --warning-subtle: oklch(0.279 0.077 45.635);
+    --warning-subtle-foreground: oklch(0.879 0.169 91.605);
+    --danger: oklch(0.704 0.191 22.216);
+    --danger-foreground: oklch(0.258 0.092 26.042);
+    --danger-subtle: oklch(0.258 0.092 26.042);
+    --danger-subtle-foreground: oklch(0.808 0.114 19.571);
+    --highlight: oklch(0.702 0.183 293.541);
+    --highlight-foreground: oklch(0.283 0.141 291.089);
+    --highlight-subtle: oklch(0.28 0.09 293);
+    --highlight-subtle-foreground: oklch(0.811 0.111 293.571);
+    --inactive: oklch(0.556 0 0);
+    --inactive-foreground: oklch(1 0 0);
+    --inactive-subtle: oklch(0.269 0 0);
+    --inactive-subtle-foreground: oklch(0.708 0 0);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    }
+  body {
+    @apply bg-background text-foreground;
+    }
+  button:not(:disabled), [role="button"]:not(:disabled) {
+    cursor: pointer;
+    }
+  html {
+    @apply font-sans;
+    }
+}
+/* Base UI hides native scrollbars in ScrollArea and Select with an inline <style> element, which the
+   Content-Security-Policy blocks; CSPProvider in main.tsx turns that off, and these are its rules. */
+.base-ui-disable-scrollbar {
+  scrollbar-width: none;
+}
+.base-ui-disable-scrollbar::-webkit-scrollbar {
+  display: none;
 }

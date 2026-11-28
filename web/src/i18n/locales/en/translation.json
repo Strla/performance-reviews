@@ -1,0 +1,86 @@
+{
+  "app": {
+    "name": "Performance Reviews",
+    "pageTitle": "{{page}} · Performance Reviews",
+    "loading": "Loading…"
+  },
+  "common": {
+    "close": "Close",
+    "tryAgain": "Try again"
+  },
+  "sidebar": {
+    "title": "Navigation",
+    "description": "The app's main navigation.",
+    "toggle": "Show or hide the sidebar"
+  },
+  "nav": {
+    "label": "Main",
+    "home": "Home"
+  },
+  "account": {
+    "menu": "Account",
+    "role": {
+      "admin": "Administrator",
+      "member": "Member"
+    },
+    "signOut": "Sign out"
+  },
+  "theme": {
+    "label": "Theme",
+    "light": "Light",
+    "dark": "Dark",
+    "system": "System"
+  },
+  "setup": {
+    "pageTitle": "Setup",
+    "title": "Set up Performance Reviews",
+    "description": "Create your organization and its first administrator. You will be signed in as that person.",
+    "organizationName": "Organization name",
+    "name": "Your name",
+    "email": "Your work email",
+    "emailHint": "Sign-in links and codes will go to this address.",
+    "submit": "Create organization",
+    "missingTitle": "Open the setup link",
+    "missingBody": "This page needs the setup link from the server's log. To print a new one, run \"admin setup-link\" on the server.",
+    "invalidTitle": "This setup link can't be used",
+    "invalidBody": "Setup links work once and expire after an hour, and setup can be done only once. Run \"admin setup-link\" on the server for a new link, or sign in if setup is already done."
+  },
+  "signIn": {
+    "title": "Sign in",
+    "linkBody": "You opened a one-time sign-in link. Continue to sign in on this device.",
+    "linkWhileSignedIn": "You are signed in as {{name}}. Continuing signs you in as the person this link belongs to.",
+    "continue": "Continue",
+    "noLinkBody": "Ask an administrator for a sign-in link. Links work once and expire after 15 minutes.",
+    "invalidTitle": "This sign-in link can't be used",
+    "invalidBody": "Sign-in links work once and expire after 15 minutes. Ask an administrator for a new link.",
+    "sessionNotKept": "You were signed in, but this browser did not keep the session. Allow cookies for this site and try again."
+  },
+  "home": {
+    "title": "Home",
+    "greeting": "Welcome, {{name}}",
+    "body": "You are signed in to {{organization}}."
+  },
+  "notFound": {
+    "title": "Page not found",
+    "body": "The page you opened does not exist.",
+    "home": "Go to the home page"
+  },
+  "error": {
+    "title": "Something went wrong"
+  },
+  "errors": {
+    "unreachable": "The server is not reachable. Check your connection and try again.",
+    "badRequest": "The request was not valid.",
+    "unauthorized": "You need to sign in.",
+    "forbidden": "You are not allowed to do that.",
+    "server": "Something went wrong on the server. Try again later.",
+    "unknown": "Something went wrong."
+  },
+  "validation": {
+    "required": "This field is required.",
+    "tooShort": "Must be at least {{minimum}} characters.",
+    "tooLong": "Must be at most {{maximum}} characters.",
+    "email": "Enter an email address such as name@example.com.",
+    "invalid": "This value is not valid."
+  }
+}
