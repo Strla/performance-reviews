@@ -29,6 +29,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # Node majors move by hand each October, when the next line reaches LTS, together with .nvmrc.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: docker-compose
     directory: /
