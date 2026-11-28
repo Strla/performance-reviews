@@ -67,7 +67,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		return errors.New("DATABASE_URL is not set")
 	}
 
-	pool, err := database.Open(ctx, cfg.DatabaseURL)
+	pool, err := database.OpenRequestPool(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
@@ -120,11 +120,15 @@ func migrate(ctx context.Context, cfg config.Config, logger *slog.Logger) error 
 		return errors.New("DATABASE_OWNER_URL is not set")
 	}
 
-	pool, err := database.Open(ctx, cfg.DatabaseOwnerURL)
+	pool, err := database.OpenOwnerPool(ctx, cfg.DatabaseOwnerURL)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
+
+	if err := database.CheckOwnerRole(ctx, pool); err != nil {
+		return err
+	}
 
 	if err := database.Migrate(ctx, pool); err != nil {
 		return err

@@ -11,8 +11,9 @@ POSTGRES_IMAGE := $(shell sed -n 's/^ *image: \(postgres:[^ ]*\)$$/\1/p' compose
 web:
 	cd web && pnpm install --frozen-lockfile && pnpm build
 
+# Packages are named, not ./..., because sqlc deletes and rewrites internal/database/db while go generate runs.
 generate:
-	go generate ./...
+	go generate ./internal/api ./internal/database
 	cd web && pnpm generate:api
 
 build: web

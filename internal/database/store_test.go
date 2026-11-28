@@ -197,4 +197,12 @@ func TestCurrentPersonForRowLevelSecurity(t *testing.T) {
 			t.Errorf("%s: %d notes visible, want %d", step.name, got, step.want)
 		}
 	}
+
+	// A session-level setting, which the app never makes, must not reach an anonymous transaction either.
+	if _, err := store.pool.Exec(ctx, "SELECT set_config('app.user_id', $1, false)", ana.String()); err != nil {
+		t.Fatal(err)
+	}
+	if got := visibleNotes(nil); got != 0 {
+		t.Errorf("no person after a session-level setting: %d notes visible, want 0", got)
+	}
 }
