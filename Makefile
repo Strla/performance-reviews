@@ -19,6 +19,7 @@ build: web
 	CGO_ENABLED=0 go build -trimpath -o $(BINARY) ./cmd/performance-reviews
 
 run: build
+	$(BINARY) migrate
 	$(BINARY) serve
 
 test:
