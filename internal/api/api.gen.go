@@ -50,11 +50,6 @@ func (e HealthStatus) Valid() bool {
 	}
 }
 
-// Error defines model for Error.
-type Error struct {
-	Message string `json:"message"`
-}
-
 // Health defines model for Health.
 type Health struct {
 	Database HealthDatabase `json:"database"`
@@ -66,6 +61,24 @@ type HealthDatabase string
 
 // HealthStatus defines model for Health.Status.
 type HealthStatus string
+
+// Problem An error, as problem details (RFC 9457).
+type Problem struct {
+	// Detail An explanation of this occurrence, meant to help the client correct the problem.
+	Detail *string `json:"detail,omitempty"`
+
+	// Instance A URI reference that identifies this occurrence.
+	Instance *string `json:"instance,omitempty"`
+
+	// Status The HTTP status code of this response.
+	Status int `json:"status"`
+
+	// Title A short summary of the problem type; for "about:blank", the HTTP status phrase.
+	Title string `json:"title"`
+
+	// Type A URI reference that identifies the problem type; "about:blank" means the HTTP status code says it all.
+	Type string `json:"type"`
+}
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -257,18 +270,18 @@ func (response GetHealth503JSONResponse) VisitGetHealthResponse(w http.ResponseW
 	return err
 }
 
-type GetHealthdefaultJSONResponse struct {
-	Body       Error
+type GetHealthdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
 	StatusCode int
 }
 
-func (response GetHealthdefaultJSONResponse) VisitGetHealthResponse(w http.ResponseWriter) error {
+func (response GetHealthdefaultApplicationProblemPlusJSONResponse) VisitGetHealthResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
 		return err
 	}
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(response.StatusCode)
 	_, err := buf.WriteTo(w)
 	return err

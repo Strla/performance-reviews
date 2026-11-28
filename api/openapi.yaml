@@ -5,11 +5,16 @@ info:
   license:
     name: AGPL-3.0-only
     identifier: AGPL-3.0-only
+tags:
+  - name: health
+    description: Whether the server and its database are working
 paths:
   /api/health:
     get:
       operationId: getHealth
       summary: Report whether the server and its database are healthy
+      tags:
+        - health
       responses:
         "200":
           description: The server and its database are healthy
@@ -26,17 +31,36 @@ paths:
         default:
           description: An unexpected error
           content:
-            application/json:
+            application/problem+json:
               schema:
-                $ref: "#/components/schemas/Error"
+                $ref: "#/components/schemas/Problem"
 components:
   schemas:
-    Error:
+    Problem:
+      description: An error, as problem details (RFC 9457).
       type: object
       required:
-        - message
+        - type
+        - title
+        - status
       properties:
-        message:
+        type:
+          description: A URI reference that identifies the problem type; "about:blank" means the HTTP status code says it all.
+          type: string
+          default: about:blank
+        title:
+          description: A short summary of the problem type; for "about:blank", the HTTP status phrase.
+          type: string
+        status:
+          description: The HTTP status code of this response.
+          type: integer
+          minimum: 400
+          maximum: 599
+        detail:
+          description: An explanation of this occurrence, meant to help the client correct the problem.
+          type: string
+        instance:
+          description: A URI reference that identifies this occurrence.
           type: string
     Health:
       type: object

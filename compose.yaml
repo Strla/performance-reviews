@@ -1,5 +1,6 @@
 services:
   app:
+    image: performance-reviews:local
     build: .
     restart: unless-stopped
     environment:

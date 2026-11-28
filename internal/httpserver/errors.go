@@ -9,32 +9,42 @@ import (
 )
 
 const (
-	internalErrorMessage = "Something went wrong on the server."
-	apiNotFoundMessage   = "No API route matches this path."
+	problemContentType = "application/problem+json"
+	blankProblemType   = "about:blank"
+
+	internalErrorDetail = "Something went wrong on the server."
+	apiNotFoundDetail   = "No API route matches this path."
 )
 
 type errorHandler func(w http.ResponseWriter, r *http.Request, err error)
 
-func writeError(w http.ResponseWriter, status int, message string) {
-	w.Header().Set("Content-Type", "application/json")
+// writeProblem writes an RFC 9457 problem details response whose type is "about:blank",
+// so its title is the status phrase and the detail explains this occurrence.
+func writeProblem(w http.ResponseWriter, status int, detail string) {
+	w.Header().Set("Content-Type", problemContentType)
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(api.Error{Message: message})
+	_ = json.NewEncoder(w).Encode(api.Problem{
+		Type:   blankProblemType,
+		Title:  http.StatusText(status),
+		Status: status,
+		Detail: &detail,
+	})
 }
 
 func badRequestHandler(logger *slog.Logger) errorHandler {
 	return func(w http.ResponseWriter, r *http.Request, err error) {
 		logger.Info("bad request", "method", r.Method, "path", r.URL.Path, "error", err)
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeProblem(w, http.StatusBadRequest, err.Error())
 	}
 }
 
 func internalErrorHandler(logger *slog.Logger) errorHandler {
 	return func(w http.ResponseWriter, r *http.Request, err error) {
 		logger.Error("request failed", "method", r.Method, "path", r.URL.Path, "error", err)
-		writeError(w, http.StatusInternalServerError, internalErrorMessage)
+		writeProblem(w, http.StatusInternalServerError, internalErrorDetail)
 	}
 }
 
 func apiNotFound(w http.ResponseWriter, _ *http.Request) {
-	writeError(w, http.StatusNotFound, apiNotFoundMessage)
+	writeProblem(w, http.StatusNotFound, apiNotFoundDetail)
 }

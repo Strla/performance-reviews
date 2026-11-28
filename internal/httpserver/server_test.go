@@ -115,6 +115,7 @@ func TestRouting(t *testing.T) {
 		path             string
 		wantStatus       int
 		wantCacheControl string
+		wantContentType  string
 		wantBody         string
 	}{
 		{name: "root serves index", frontend: builtFrontend, method: http.MethodGet, path: "/", wantStatus: http.StatusOK, wantCacheControl: "no-cache", wantBody: builtIndex},
@@ -123,7 +124,7 @@ func TestRouting(t *testing.T) {
 		{name: "other static file is served", frontend: builtFrontend, method: http.MethodGet, path: "/favicon.svg", wantStatus: http.StatusOK, wantBody: "<svg/>"},
 		{name: "hidden file is not served", frontend: builtFrontend, method: http.MethodGet, path: "/.gitkeep", wantStatus: http.StatusOK, wantCacheControl: "no-cache", wantBody: builtIndex},
 		{name: "missing asset is not found", frontend: builtFrontend, method: http.MethodGet, path: "/assets/missing.js", wantStatus: http.StatusNotFound},
-		{name: "unknown API path is not found", frontend: builtFrontend, method: http.MethodGet, path: "/api/unknown", wantStatus: http.StatusNotFound, wantBody: `{"message":"No API route matches this path."}` + "\n"},
+		{name: "unknown API path is not found", frontend: builtFrontend, method: http.MethodGet, path: "/api/unknown", wantStatus: http.StatusNotFound, wantContentType: problemContentType},
 		{name: "wrong method on an API route", frontend: builtFrontend, method: http.MethodPost, path: HealthPath, wantStatus: http.StatusMethodNotAllowed},
 		{name: "wrong method on a page", frontend: builtFrontend, method: http.MethodPost, path: "/reviews/42", wantStatus: http.StatusMethodNotAllowed},
 		{name: "unbuilt frontend says so", frontend: fstest.MapFS{}, method: http.MethodGet, path: "/", wantStatus: http.StatusServiceUnavailable},
@@ -141,6 +142,10 @@ func TestRouting(t *testing.T) {
 
 			if cacheControl := got.header.Get("Cache-Control"); cacheControl != test.wantCacheControl {
 				t.Errorf("Cache-Control = %q, want %q", cacheControl, test.wantCacheControl)
+			}
+
+			if contentType := got.header.Get("Content-Type"); test.wantContentType != "" && contentType != test.wantContentType {
+				t.Errorf("Content-Type = %q, want %q", contentType, test.wantContentType)
 			}
 
 			if test.wantBody != "" && got.body != test.wantBody {
@@ -171,18 +176,77 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 }
 
-func TestInternalErrorHidesDetails(t *testing.T) {
-	recorder := httptest.NewRecorder()
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, HealthPath, nil)
+func TestProblemResponses(t *testing.T) {
+	discard := slog.New(slog.DiscardHandler)
 	secret := "password authentication failed for user app"
 
-	internalErrorHandler(slog.New(slog.DiscardHandler))(recorder, request, errors.New(secret))
-
-	if recorder.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusInternalServerError)
+	tests := []struct {
+		name       string
+		handle     func(w http.ResponseWriter, r *http.Request)
+		wantStatus int
+		wantTitle  string
+		wantDetail string
+	}{
+		{
+			name:       "unknown API path",
+			handle:     apiNotFound,
+			wantStatus: http.StatusNotFound,
+			wantTitle:  "Not Found",
+			wantDetail: apiNotFoundDetail,
+		},
+		{
+			name: "invalid request",
+			handle: func(w http.ResponseWriter, r *http.Request) {
+				badRequestHandler(discard)(w, r, errors.New("invalid format for parameter id"))
+			},
+			wantStatus: http.StatusBadRequest,
+			wantTitle:  "Bad Request",
+			wantDetail: "invalid format for parameter id",
+		},
+		{
+			name: "internal error hides its cause",
+			handle: func(w http.ResponseWriter, r *http.Request) {
+				internalErrorHandler(discard)(w, r, errors.New(secret))
+			},
+			wantStatus: http.StatusInternalServerError,
+			wantTitle:  "Internal Server Error",
+			wantDetail: internalErrorDetail,
+		},
 	}
 
-	if body := recorder.Body.String(); strings.Contains(body, secret) || !strings.Contains(body, internalErrorMessage) {
-		t.Fatalf("body = %q, want the generic message without the error details", body)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/unknown", nil)
+
+			test.handle(recorder, request)
+
+			if recorder.Code != test.wantStatus {
+				t.Fatalf("status = %d, want %d", recorder.Code, test.wantStatus)
+			}
+
+			if contentType := recorder.Header().Get("Content-Type"); contentType != problemContentType {
+				t.Errorf("Content-Type = %q, want %q", contentType, problemContentType)
+			}
+
+			body := recorder.Body.String()
+			if strings.Contains(body, secret) {
+				t.Fatalf("body = %q, leaks the internal error", body)
+			}
+
+			var problem struct {
+				Type   string `json:"type"`
+				Title  string `json:"title"`
+				Status int    `json:"status"`
+				Detail string `json:"detail"`
+			}
+			if err := json.Unmarshal([]byte(body), &problem); err != nil {
+				t.Fatalf("decode %q: %v", body, err)
+			}
+
+			if problem.Type != blankProblemType || problem.Title != test.wantTitle || problem.Status != test.wantStatus || problem.Detail != test.wantDetail {
+				t.Errorf("problem = %+v, want type %q, title %q, status %d, detail %q", problem, blankProblemType, test.wantTitle, test.wantStatus, test.wantDetail)
+			}
+		})
 	}
 }

@@ -3,23 +3,28 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "packageManager": "pnpm@12.9.1",
+  "packageManager": "pnpm@12.23.0",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build && node -e \"require('node:fs').writeFileSync('dist/.gitkeep', '')\"",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "generate:api": "orval"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.108.4",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "orval": "8.49.0",
     "oxlint": "^1.94.0",
+    "prettier": "3.10.1",
     "typescript": "~7.0.2",
     "vite": "^8.4.0"
   }
