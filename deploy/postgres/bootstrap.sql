@@ -1,12 +1,12 @@
 -- Creates the app's database roles. Run it once per install, connected to the app's database,
 -- as the role that owns that database: the superuser in docker compose, where this file runs from
 -- /docker-entrypoint-initdb.d on an empty volume, or the admin of a managed Postgres (CREATEROLE,
--- no superuser needed) after CREATE DATABASE app:
+-- no superuser needed) after CREATE DATABASE app. It needs PostgreSQL 18 or newer and psql 15 or
+-- newer, and reads the passwords from APP_DB_OWNER_PASSWORD, APP_DB_API_PASSWORD and
+-- APP_DB_WORKER_PASSWORD; the README shows how to keep them off the command line.
 --
---   APP_DB_OWNER_PASSWORD=... APP_DB_API_PASSWORD=... APP_DB_WORKER_PASSWORD=... \
---     psql -d app -f bootstrap.sql
---
--- Running it again is safe and sets the passwords again.
+-- Running it again is safe and sets the passwords again. The passwords travel as plain SQL, so a server
+-- that logs statements (log_statement = ddl or all) or a failed run can write them to the server log.
 --
 --   app_owner   owns the tables and runs migrations
 --   app_api     serves requests: only the rows and columns each migration grants
@@ -29,7 +29,8 @@ ALTER ROLE app_owner  LOGIN NOCREATEDB NOCREATEROLE PASSWORD :'owner_password';
 ALTER ROLE app_api    LOGIN NOCREATEDB NOCREATEROLE PASSWORD :'api_password';
 ALTER ROLE app_worker LOGIN NOCREATEDB NOCREATEROLE PASSWORD :'worker_password';
 
--- Only these roles and the database owner may connect, and nobody may create temporary tables.
+-- Only these roles and the database owner may connect, and none of these roles may create temporary
+-- tables. Revoking from PUBLIC does not limit the database owner or a superuser.
 SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database()) \gexec
 SELECT format('GRANT CONNECT, CREATE ON DATABASE %I TO app_owner', current_database()) \gexec
 SELECT format('GRANT CONNECT ON DATABASE %I TO app_api, app_worker', current_database()) \gexec
@@ -39,7 +40,8 @@ REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT USAGE, CREATE ON SCHEMA public TO app_owner;
 GRANT USAGE ON SCHEMA public TO app_api, app_worker;
 
--- A stuck request or job cannot hold locks for long.
+-- A stuck request or job cannot hold locks for long. The app sets its own, possibly newer, timeouts when
+-- it connects; these cover anything else that logs in as these roles.
 ALTER ROLE app_api    SET statement_timeout = '15s';
 ALTER ROLE app_api    SET idle_in_transaction_session_timeout = '30s';
 ALTER ROLE app_worker SET idle_in_transaction_session_timeout = '5min';
