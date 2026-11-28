@@ -10,6 +10,15 @@ import (
 	"uuid"
 )
 
+type OneTimeLink struct {
+	TokenHash []byte
+	Purpose   string
+	PersonID  *uuid.UUID
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	UsedAt    *time.Time
+}
+
 type Organization struct {
 	ID        uuid.UUID
 	Name      string
@@ -25,4 +34,12 @@ type Person struct {
 	Status         string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+}
+
+type Session struct {
+	TokenHash  []byte
+	PersonID   uuid.UUID
+	CreatedAt  time.Time
+	LastSeenAt time.Time
+	ExpiresAt  time.Time
 }

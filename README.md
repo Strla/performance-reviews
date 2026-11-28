@@ -19,7 +19,9 @@ Self-hosted, open-source performance reviews, 1:1s, goals and feedback, installe
 - A TypeScript client generated from the same contract: TanStack Query hooks, and Zod schemas that check every successful JSON response (the page checks error bodies with the same schemas).
 - API errors as problem details (RFC 9457, `application/problem+json`), including unknown routes, wrong methods, oversized bodies and handler panics, with internal causes logged, never sent. No API response may be cached.
 - Migrations that are safe when several instances start at once (Postgres advisory lock), and that give up rather than queue behind a lock.
-- Separate database roles for migrations, requests and jobs, checked at startup, with time limits on every request; a `people` table; and sqlc-generated queries with a helper that runs a request in one transaction with the current person set, ready for row-level security policies.
+- Separate database roles for migrations, requests and jobs, checked at startup, with time limits on every request; a `people` table; and sqlc-generated queries run one transaction per request.
+- Sign-in backend: first-admin setup with a one-time link that the server logs while there is no organization, sign-in links for recovery from an admin command, sessions in an HttpOnly, SameSite=Strict cookie (30 days at most, 7 days idle), sign-out, and `GET /api/me`. Only token hashes are stored. Requests that change data from another site's page are rejected.
+- Row-level security on people and organizations. The database works out the current person from the session itself: the server passes the session's token hash, never a person's id, and the request role cannot read sessions or links, so not even injected SQL can act as someone else.
 - Security headers (strict Content-Security-Policy, nosniff, no referrer), read and write timeouts, body limits, JSON request logs.
 - Tests against a real Postgres in Docker, CI with the race detector, golangci-lint, govulncheck, actionlint, oxlint, `pnpm audit`, checks that generated code, `go.mod` and the versions across files agree, and a smoke test that builds the image, starts it with Postgres and loads the page. A weekly workflow audits every frontend dependency.
 
@@ -56,7 +58,9 @@ cp -n .env.example .env
 docker compose up --build
 ```
 
-Open http://localhost:8080. The page reports whether the API and the database are healthy. `cp -n` never overwrites an existing `.env`. For anything beyond trying it out, replace the passwords in `.env` with your own (`openssl rand -hex 24`) before the first start: they go into connection URLs, so keep them to letters and digits, because characters such as `@ / # % $` break the URLs or compose's variable substitution.
+Open http://localhost:8080. The page reports whether the API and the database are healthy. `cp -n` never overwrites an existing `.env`.
+
+While there is no organization, the app logs a setup link that creates the organization and its first admin; it works once and for an hour. `docker compose logs app` shows it, and `docker compose run --rm migrate admin setup-link` prints a new one. The setup and sign-in pages are not built yet; until they are, the link's token goes to `POST /api/auth/setup` (see `api/openapi.yaml`). For anything beyond trying it out, replace the passwords in `.env` with your own (`openssl rand -hex 24`) before the first start: they go into connection URLs, so keep them to letters and digits, because characters such as `@ / # % $` break the URLs or compose's variable substitution.
 
 To update, pull the new code and run `docker compose up --build` again; the `migrate` service applies any new migrations before the app starts. `docker compose pull --ignore-buildable` fetches a newer Postgres image without trying to pull the app's image, which is built locally.
 
@@ -70,7 +74,16 @@ reviews.example.com {
 }
 ```
 
-Caddy needs a DNS record for the name pointing at the server, and ports 80 and 443 open.
+Caddy needs a DNS record for the name pointing at the server, and ports 80 and 443 open. Set `APP_URL` in `.env` to the address people use, here `https://reviews.example.com`: sign-in links start with it, and over HTTPS the session cookie is a `Secure`, `__Host-` cookie. The app refuses to start with an `http://` address other than localhost.
+
+## Signing in
+
+| Situation | What to do |
+| --- | --- |
+| First start, no organization yet | Open the setup link from the app's log, or from `docker compose run --rm migrate admin setup-link`. It works once and for an hour. |
+| Someone lost access | `docker compose run --rm migrate admin login-link ana@example.com` prints a sign-in link for that person. It works once and for 15 minutes, and signs them out everywhere else. |
+
+The admin commands run as `app_owner`, so a server running as `app_api` cannot make sign-in links for anyone. Every link carries its token after `#`, which browsers never send to a server, so it stays out of access logs and proxies.
 
 ## Database roles
 
@@ -79,7 +92,7 @@ The app never connects as a superuser. [`deploy/postgres/bootstrap.sql`](deploy/
 | Role | Used by | Can |
 | --- | --- | --- |
 | `app_owner` | the `migrate` command (`DATABASE_OWNER_URL`), run by the one-off `migrate` service | own the tables and change the schema |
-| `app_api` | the `serve` command (`DATABASE_URL`) | read and write only what each migration grants it |
+| `app_api` | the `serve` command (`DATABASE_URL`) | read and write only what each migration grants it, through row-level security; sessions and links only through database functions |
 | `app_worker` | background jobs (planned) | the same, through its own grants |
 
 `migrate` refuses to run as any role but `app_owner`. `serve` refuses to start if its role is, or is a member of, a superuser or a role that bypasses row-level security, if it owns tables, or if a migration has not been applied. The app sets its session time limits itself when it connects; a setting in the database URL, such as `&statement_timeout=30s`, overrides one.
@@ -111,7 +124,7 @@ For example AWS RDS, Cloud SQL or Azure, where there is no superuser. It needs P
    docker run -d -p 127.0.0.1:8080:8080 --env-file app.env performance-reviews:local
    ```
 
-   `migrate.env` holds `DATABASE_OWNER_URL` (as `app_owner`) and `app.env` holds `DATABASE_URL` (as `app_api`).
+   `migrate.env` holds `DATABASE_OWNER_URL` (as `app_owner`) and `app.env` holds `DATABASE_URL` (as `app_api`); both hold `APP_URL`. The admin commands use `migrate.env`: `docker run --rm --env-file migrate.env performance-reviews:local admin setup-link`.
 
 Managed Postgres usually requires TLS: RDS rejects unencrypted connections from PostgreSQL 15 on, so `sslmode=disable` from `.env.example` fails there. Use `sslmode=verify-full&sslrootcert=/certs/global-bundle.pem` and mount the provider's CA bundle into the container (`-v ./global-bundle.pem:/certs/global-bundle.pem:ro`); the image's own CA list does not include the RDS certificate authorities.
 
@@ -151,23 +164,25 @@ sqlc reads the migrations as its schema and parses them with the PostgreSQL 17 g
 | `make generate` | regenerate the Go server code and the TypeScript client after editing `api/openapi.yaml`, and the query code after editing a migration or a query in `internal/database/queries/` (run `make web` once first) |
 | `make build` | frontend plus a static binary in `bin/` |
 
-The binary has three commands: `migrate` (as `app_owner`), `serve` (as `app_api`, once migrations have run), and `healthcheck` (used by the container health check, since the image has no shell).
+The binary's commands are `migrate` (as `app_owner`), `serve` (as `app_api`, once migrations have run), `admin setup-link` and `admin login-link <email>` (as `app_owner`), and `healthcheck` (used by the container health check, since the image has no shell). `serve` and the admin commands need `APP_URL`.
 
 ## Project layout
 
 ```
-api/                       OpenAPI contract
-cmd/performance-reviews/   entry point and commands
-deploy/postgres/           database role setup script
-internal/api/              generated handlers and their implementation
-internal/config/           settings from environment variables
-internal/database/         connection pools, migrations, role checks and the per-request transaction helper
-internal/database/db/      generated query code (do not edit)
-internal/database/queries/ SQL queries for sqlc
-internal/httpserver/       routing, frontend serving, security headers, error responses, request logging
-tools/                     separate module for sqlc and actionlint
-web/                       React frontend, embedded into the binary
-web/src/api/gen/           generated TypeScript client (do not edit)
+api/                             OpenAPI contract
+cmd/performance-reviews/         entry point and commands
+deploy/postgres/                 database role setup script
+internal/api/                    generated handlers and their implementation
+internal/auth/                   tokens, sign-in links and the session cookie
+internal/config/                 settings from environment variables
+internal/database/               connection pools, migrations, role checks and the per-request transaction helper
+internal/database/databasetest/  a throwaway Postgres for tests, set up by the role script
+internal/database/db/            generated query code (do not edit)
+internal/database/queries/       SQL queries for sqlc
+internal/httpserver/             routing, sessions, cross-origin checks, frontend serving, security headers, error responses, request logging
+tools/                           separate module for sqlc and actionlint
+web/                             React frontend, embedded into the binary
+web/src/api/gen/                 generated TypeScript client (do not edit)
 ```
 
 ## Licence

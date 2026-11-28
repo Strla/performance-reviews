@@ -4,6 +4,7 @@ services:
     build: .
     restart: unless-stopped
     environment:
+      APP_URL: ${APP_URL:-http://localhost:8080}
       DATABASE_URL: postgres://app_api:${APP_DB_API_PASSWORD}@db:5432/app?sslmode=disable
     # Only this machine can connect: Docker's published ports bypass host firewalls such as ufw, and the
     # app speaks plain HTTP. Put a TLS reverse proxy in front to serve others (see the README).
@@ -23,12 +24,14 @@ services:
     stop_grace_period: 20s
 
   # Runs the migrations as the table owner and exits, so the server never holds the owner's password.
+  # The admin commands run here too: docker compose run --rm migrate admin login-link <email>
   migrate:
     image: performance-reviews:local
     # The app service builds this image; never try to pull it from a registry.
     pull_policy: never
     command: ["migrate"]
     environment:
+      APP_URL: ${APP_URL:-http://localhost:8080}
       DATABASE_OWNER_URL: postgres://app_owner:${APP_DB_OWNER_PASSWORD}@db:5432/app?sslmode=disable
     depends_on:
       db:

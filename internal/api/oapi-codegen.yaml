@@ -4,3 +4,18 @@ generate:
   models: true
   std-http-server: true
   strict-server: true
+output-options:
+  type-mapping:
+    string:
+      formats:
+        # The standard library's uuid package, which sqlc's queries use too.
+        uuid:
+          type: uuid.UUID
+          import: uuid
+        # A plain string; the handlers check addresses themselves.
+        email:
+          type: string
+compatibility:
+  # Puts SessionScopes in the request context of every operation that needs a session, which is how the
+  # session middleware tells them apart.
+  enable-auth-scopes-on-context: true

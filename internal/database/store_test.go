@@ -1,27 +1,69 @@
 package database
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/strla/performance-reviews/internal/database/databasetest"
 	"github.com/strla/performance-reviews/internal/database/db"
 )
 
-func createOrganization(t *testing.T, database *testDatabase) uuid.UUID {
+// migrated starts a database and applies every migration.
+func migrated(t *testing.T) *databasetest.Database {
+	t.Helper()
+
+	database := databasetest.Start(t)
+	if err := Migrate(t.Context(), database.Owner); err != nil {
+		t.Fatal(err)
+	}
+
+	return database
+}
+
+func createOrganization(t *testing.T, owner *pgxpool.Pool, name string) uuid.UUID {
 	t.Helper()
 
 	var id uuid.UUID
-	if err := database.owner.QueryRow(t.Context(), "INSERT INTO organizations (name) VALUES ('Example') RETURNING id").Scan(&id); err != nil {
+	if err := owner.QueryRow(t.Context(), "INSERT INTO organizations (name) VALUES ($1) RETURNING id", name).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 
 	return id
+}
+
+func createPerson(t *testing.T, owner *pgxpool.Pool, organizationID uuid.UUID, email string) db.Person {
+	t.Helper()
+
+	person, err := db.New(owner).CreatePerson(t.Context(), db.CreatePersonParams{OrganizationID: organizationID, Email: email, Name: "Test", Role: "member"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return person
+}
+
+// startSession signs personID in, as sign-in would, and returns the session's token hash.
+func startSession(t *testing.T, owner *pgxpool.Pool, personID uuid.UUID) []byte {
+	t.Helper()
+
+	hash := make([]byte, 32)
+	_, _ = rand.Read(hash)
+
+	if _, err := owner.Exec(t.Context(), "INSERT INTO sessions (token_hash, person_id) VALUES ($1, $2)", hash, personID); err != nil {
+		t.Fatal(err)
+	}
+
+	return hash
 }
 
 func wantPgError(t *testing.T, err error, code, constraint string) {
@@ -38,23 +80,14 @@ func wantPgError(t *testing.T, err error, code, constraint string) {
 
 func TestPeople(t *testing.T) {
 	t.Parallel()
-	database := startPostgres(t)
+	database := migrated(t)
 	ctx := t.Context()
 
-	if err := Migrate(ctx, database.owner); err != nil {
-		t.Fatal(err)
-	}
-	organizationID := createOrganization(t, database)
-	store := NewStore(database.api)
+	organizationID := createOrganization(t, database.Owner, "Example")
+	owner := db.New(database.Owner)
 
 	createPerson := func(email, role string) (db.Person, error) {
-		var person db.Person
-		err := store.Anonymous(ctx, pgx.ReadWrite, func(q *db.Queries) error {
-			var err error
-			person, err = q.CreatePerson(ctx, db.CreatePersonParams{OrganizationID: organizationID, Email: email, Name: "Ana", Role: role})
-			return err
-		})
-		return person, err
+		return owner.CreatePerson(ctx, db.CreatePersonParams{OrganizationID: organizationID, Email: email, Name: "Ana", Role: role})
 	}
 
 	ana, err := createPerson("Ana@Example.com", "admin")
@@ -72,12 +105,7 @@ func TestPeople(t *testing.T) {
 	})
 
 	t.Run("email lookups ignore letter case", func(t *testing.T) {
-		var found db.Person
-		err := store.Anonymous(ctx, pgx.ReadOnly, func(q *db.Queries) error {
-			var err error
-			found, err = q.GetPersonByEmail(ctx, db.GetPersonByEmailParams{OrganizationID: organizationID, Email: "ana@EXAMPLE.com"})
-			return err
-		})
+		found, err := owner.GetPersonByEmail(ctx, db.GetPersonByEmailParams{OrganizationID: organizationID, Email: "ana@EXAMPLE.com"})
 		if err != nil || found.ID != ana.ID {
 			t.Fatalf("GetPersonByEmail = %v, %v; want %v", found.ID, err, ana.ID)
 		}
@@ -96,10 +124,50 @@ func TestPeople(t *testing.T) {
 		wantPgError(t, err, "23514", "people_email_check")
 	})
 
-	t.Run("a read-only transaction cannot write", func(t *testing.T) {
-		err := store.AsPerson(ctx, ana.ID, pgx.ReadOnly, func(q *db.Queries) error {
-			_, err := q.CreatePerson(ctx, db.CreatePersonParams{OrganizationID: organizationID, Email: "cy@example.com", Name: "Cy", Role: "member"})
+	t.Run("an install has one organization", func(t *testing.T) {
+		_, err := database.Owner.Exec(ctx, "INSERT INTO organizations (name) VALUES ('Second')")
+		wantPgError(t, err, "23505", "organizations_single_row")
+	})
+}
+
+func TestStore(t *testing.T) {
+	t.Parallel()
+	database := migrated(t)
+	ctx := t.Context()
+
+	ana := createPerson(t, database.Owner, createOrganization(t, database.Owner, "Example"), "ana@example.com")
+	session := startSession(t, database.Owner, ana.ID)
+	store := NewStore(database.API)
+
+	sessionWorks := func() bool {
+		t.Helper()
+
+		err := store.Anonymous(ctx, pgx.ReadWrite, func(q *db.Queries) error {
+			_, err := q.TouchSession(ctx, session)
 			return err
+		})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatal(err)
+		}
+
+		return err == nil
+	}
+
+	t.Run("AsSession runs as the session's person", func(t *testing.T) {
+		var me db.GetMeRow
+		err := store.AsSession(ctx, session, pgx.ReadOnly, func(q *db.Queries) error {
+			var err error
+			me, err = q.GetMe(ctx)
+			return err
+		})
+		if err != nil || me.ID != ana.ID || me.OrganizationName != "Example" {
+			t.Fatalf("GetMe = %+v, %v; want Ana in Example", me, err)
+		}
+	})
+
+	t.Run("a read-only transaction cannot write", func(t *testing.T) {
+		err := store.AsSession(ctx, session, pgx.ReadOnly, func(q *db.Queries) error {
+			return q.EndSession(ctx, session)
 		})
 		wantPgError(t, err, "25006", "")
 	})
@@ -107,7 +175,7 @@ func TestPeople(t *testing.T) {
 	t.Run("an error rolls the transaction back", func(t *testing.T) {
 		stop := errors.New("stop")
 		err := store.Anonymous(ctx, pgx.ReadWrite, func(q *db.Queries) error {
-			if _, err := q.CreatePerson(ctx, db.CreatePersonParams{OrganizationID: organizationID, Email: "dee@example.com", Name: "Dee", Role: "member"}); err != nil {
+			if err := q.EndSession(ctx, session); err != nil {
 				return err
 			}
 			return stop
@@ -115,34 +183,34 @@ func TestPeople(t *testing.T) {
 		if !errors.Is(err, stop) {
 			t.Fatalf("err = %v, want the function's error", err)
 		}
-
-		err = store.Anonymous(ctx, pgx.ReadOnly, func(q *db.Queries) error {
-			_, err := q.GetPersonByEmail(ctx, db.GetPersonByEmailParams{OrganizationID: organizationID, Email: "dee@example.com"})
-			return err
-		})
-		if !errors.Is(err, pgx.ErrNoRows) {
-			t.Fatalf("err = %v, want no rows after the rollback", err)
+		if !sessionWorks() {
+			t.Fatal("the session ended although the transaction was rolled back")
 		}
 	})
 
-	t.Run("AsPerson needs a person", func(t *testing.T) {
-		err := store.AsPerson(ctx, uuid.Nil(), pgx.ReadOnly, func(*db.Queries) error { return nil })
+	t.Run("AsSession needs a session", func(t *testing.T) {
+		err := store.AsSession(ctx, nil, pgx.ReadOnly, func(*db.Queries) error { return nil })
 		if err == nil {
-			t.Fatal("AsPerson with no person succeeded")
+			t.Fatal("AsSession with no session succeeded")
 		}
 	})
 }
 
-func TestCurrentPersonForRowLevelSecurity(t *testing.T) {
+func TestRowLevelSecurity(t *testing.T) {
 	t.Parallel()
-	database := startPostgres(t)
+	database := migrated(t)
 	ctx := t.Context()
 
-	if err := Migrate(ctx, database.owner); err != nil {
+	// Two organizations, which v1 does not allow, to show that the policies would keep them apart.
+	if _, err := database.Owner.Exec(ctx, "DROP INDEX organizations_single_row"); err != nil {
 		t.Fatal(err)
 	}
+	example, other := createOrganization(t, database.Owner, "Example"), createOrganization(t, database.Owner, "Other")
+	ana := createPerson(t, database.Owner, example, "ana@example.com")
+	bo := createPerson(t, database.Owner, example, "bo@example.com")
+	createPerson(t, database.Owner, other, "cy@other.example")
+	anaSession, boSession := startSession(t, database.Owner, ana.ID), startSession(t, database.Owner, bo.ID)
 
-	ana, bo := uuid.NewV7(), uuid.NewV7()
 	setup := []string{
 		"CREATE TABLE notes (owner_id uuid NOT NULL)",
 		"ALTER TABLE notes ENABLE ROW LEVEL SECURITY",
@@ -150,59 +218,99 @@ func TestCurrentPersonForRowLevelSecurity(t *testing.T) {
 		"GRANT SELECT ON notes TO app_api",
 	}
 	for _, statement := range setup {
-		if _, err := database.owner.Exec(ctx, statement); err != nil {
+		if _, err := database.Owner.Exec(ctx, statement); err != nil {
 			t.Fatalf("%s: %v", statement, err)
 		}
 	}
-	if _, err := database.owner.Exec(ctx, "INSERT INTO notes VALUES ($1), ($1), ($2)", ana, bo); err != nil {
+	if _, err := database.Owner.Exec(ctx, "INSERT INTO notes VALUES ($1), ($1), ($2)", ana.ID, bo.ID); err != nil {
 		t.Fatal(err)
 	}
 
 	// One connection, so every transaction below reuses the connection of the one before it.
-	apiURL, err := url.Parse(roleURL(t, database.superuserURL, "app_api"))
+	apiURL, err := url.Parse(database.RoleURL(t, "app_api"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	query := apiURL.Query()
 	query.Set("pool_max_conns", "1")
 	apiURL.RawQuery = query.Encode()
-	store := NewStore(openPool(t, apiURL.String()))
+	store := NewStore(databasetest.Open(t, apiURL.String()))
 
-	visibleNotes := func(person *uuid.UUID) int {
+	count := func(session []byte, table string) int {
 		t.Helper()
 
 		var count int
-		err := store.inTransaction(ctx, person, pgx.ReadOnly, func(tx pgx.Tx) error {
-			return tx.QueryRow(ctx, "SELECT count(*) FROM notes").Scan(&count)
+		err := store.inTransaction(ctx, hex.EncodeToString(session), pgx.ReadOnly, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&count)
 		})
 		if err != nil {
-			t.Fatalf("count notes as %v: %v", person, err)
+			t.Fatalf("count %s: %v", table, err)
 		}
 
 		return count
 	}
 
 	steps := []struct {
-		name   string
-		person *uuid.UUID
-		want   int
+		name    string
+		session []byte
+		notes   int
+		people  int
 	}{
-		{name: "no person on a fresh connection", person: nil, want: 0},
-		{name: "Ana", person: &ana, want: 2},
-		{name: "Bo, on the connection Ana used", person: &bo, want: 1},
-		{name: "no person after the setting was used", person: nil, want: 0},
+		{name: "no session on a fresh connection", session: nil, notes: 0, people: 0},
+		{name: "Ana", session: anaSession, notes: 2, people: 2},
+		{name: "Bo, on the connection Ana used", session: boSession, notes: 1, people: 2},
+		{name: "no session after one was used", session: nil, notes: 0, people: 0},
 	}
 	for _, step := range steps {
-		if got := visibleNotes(step.person); got != step.want {
-			t.Errorf("%s: %d notes visible, want %d", step.name, got, step.want)
+		if got := count(step.session, "notes"); got != step.notes {
+			t.Errorf("%s: %d notes visible, want %d", step.name, got, step.notes)
+		}
+		if got := count(step.session, "people"); got != step.people {
+			t.Errorf("%s: %d people visible, want %d", step.name, got, step.people)
+		}
+		if got := count(step.session, "organizations"); got != min(step.people, 1) {
+			t.Errorf("%s: %d organizations visible, want %d", step.name, got, min(step.people, 1))
 		}
 	}
 
-	// A session-level setting, which the app never makes, must not reach an anonymous transaction either.
-	if _, err := store.pool.Exec(ctx, "SELECT set_config('app.user_id', $1, false)", ana.String()); err != nil {
-		t.Fatal(err)
-	}
-	if got := visibleNotes(nil); got != 0 {
-		t.Errorf("no person after a session-level setting: %d notes visible, want 0", got)
-	}
+	t.Run("a session-level setting does not reach a transaction without a session", func(t *testing.T) {
+		if _, err := store.pool.Exec(ctx, "SELECT set_config('app.session_token_hash', $1, false)", hex.EncodeToString(anaSession)); err != nil {
+			t.Fatal(err)
+		}
+		if got := count(nil, "notes"); got != 0 {
+			t.Errorf("%d notes visible, want 0", got)
+		}
+	})
+
+	t.Run("an ended session or a deactivated person sees nothing", func(t *testing.T) {
+		if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'deactivated' WHERE id = $1", bo.ID); err != nil {
+			t.Fatal(err)
+		}
+		if got := count(boSession, "notes"); got != 0 {
+			t.Errorf("deactivated Bo: %d notes visible, want 0", got)
+		}
+
+		if _, err := database.Owner.Exec(ctx, "UPDATE sessions SET expires_at = now() WHERE token_hash = $1", anaSession); err != nil {
+			t.Fatal(err)
+		}
+		if got := count(anaSession, "notes"); got != 0 {
+			t.Errorf("Ana's expired session: %d notes visible, want 0", got)
+		}
+	})
+
+	t.Run("app_api cannot read sessions or links, or write people", func(t *testing.T) {
+		statements := []string{
+			"SELECT count(*) FROM sessions",
+			"SELECT count(*) FROM one_time_links",
+			"INSERT INTO people (organization_id, email, name) VALUES (gen_random_uuid(), 'x@example.com', 'X')",
+			"UPDATE people SET role = 'admin'",
+			"SELECT session_person_id('\\x00')",
+		}
+		for _, statement := range statements {
+			_, err := database.API.Exec(ctx, statement)
+			if err == nil || !strings.Contains(err.Error(), "permission denied") {
+				t.Errorf("%s: err = %v, want permission denied", statement, err)
+			}
+		}
+	})
 }

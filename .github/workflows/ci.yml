@@ -129,6 +129,18 @@ jobs:
           test -n "$script"
           curl --fail --silent --show-error --max-time 10 --output /dev/null "http://127.0.0.1:8080$script"
 
+      - name: Set up the first admin and sign in
+        run: |
+          link=$(docker compose run --rm --no-deps --no-TTY migrate admin setup-link)
+          token=${link#*#token=}
+          curl --fail-with-body --silent --show-error --max-time 10 --cookie-jar cookies.txt \
+            --header 'Content-Type: application/json' \
+            --data "{\"token\": \"$token\", \"organizationName\": \"CI\", \"name\": \"CI Admin\", \"email\": \"admin@example.com\"}" \
+            http://127.0.0.1:8080/api/auth/setup
+          me=$(curl --fail-with-body --silent --show-error --max-time 10 --cookie cookies.txt http://127.0.0.1:8080/api/me)
+          echo "$me"
+          grep -q '"role":"admin"' <<< "$me"
+
       - name: Show container state and logs
         if: failure()
         run: |

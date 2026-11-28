@@ -34,7 +34,7 @@ var builtFrontend = fstest.MapFS{
 func newTestServer(t *testing.T, db fakeDatabase, frontend fstest.MapFS) *httptest.Server {
 	t.Helper()
 
-	server := httptest.NewServer(New(db, frontend, slog.New(slog.DiscardHandler)))
+	server := httptest.NewServer(New(Config{Database: db, Frontend: frontend, Logger: slog.New(slog.DiscardHandler)}))
 	t.Cleanup(server.Close)
 
 	return server

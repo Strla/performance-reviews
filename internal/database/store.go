@@ -2,9 +2,9 @@ package database
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
-	"uuid"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -23,37 +23,34 @@ func NewStore(pool *pgxpool.Pool) *Store {
 	return &Store{pool: pool, queries: db.New(pool)}
 }
 
-// AsPerson runs fn in one transaction in which row-level security sees personID as the current person.
+// AsSession runs fn in one transaction as the person signed in with the session whose token hash is given.
+// The database resolves the person from the session itself, for current_person_id() and row-level security,
+// so a request can act only as the person whose cookie it holds; with an ended session it acts as no one.
 // Pass pgx.ReadOnly when fn only reads.
-func (s *Store) AsPerson(ctx context.Context, personID uuid.UUID, access pgx.TxAccessMode, fn func(*db.Queries) error) error {
-	if personID == uuid.Nil() {
-		return errors.New("AsPerson needs a person")
+func (s *Store) AsSession(ctx context.Context, sessionHash []byte, access pgx.TxAccessMode, fn func(*db.Queries) error) error {
+	if len(sessionHash) == 0 {
+		return errors.New("AsSession needs a session")
 	}
 
-	return s.inTransaction(ctx, &personID, access, func(tx pgx.Tx) error {
+	return s.inTransaction(ctx, hex.EncodeToString(sessionHash), access, func(tx pgx.Tx) error {
 		return fn(s.queries.WithTx(tx))
 	})
 }
 
-// Anonymous runs fn in one transaction with no current person, for steps such as sign-in and setup
-// that happen before anyone is known. Row-level security policies then see no current person.
+// Anonymous runs fn in one transaction with no session, for steps such as signing in that happen before
+// anyone is known. Row-level security policies then see no current person.
 func (s *Store) Anonymous(ctx context.Context, access pgx.TxAccessMode, fn func(*db.Queries) error) error {
-	return s.inTransaction(ctx, nil, access, func(tx pgx.Tx) error {
+	return s.inTransaction(ctx, "", access, func(tx pgx.Tx) error {
 		return fn(s.queries.WithTx(tx))
 	})
 }
 
-// inTransaction sets the current person, or clears it when personID is nil, only for this transaction,
-// so it never leaks to the next request that borrows the same pooled connection.
-func (s *Store) inTransaction(ctx context.Context, personID *uuid.UUID, access pgx.TxAccessMode, fn func(pgx.Tx) error) error {
-	current := ""
-	if personID != nil {
-		current = personID.String()
-	}
-
+// inTransaction sets the session, or clears it when sessionHash is "", only for this transaction, so it never
+// leaks to the next request that borrows the same pooled connection.
+func (s *Store) inTransaction(ctx context.Context, sessionHash string, access pgx.TxAccessMode, fn func(pgx.Tx) error) error {
 	return pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{AccessMode: access}, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SELECT set_config('app.user_id', $1, true)", current); err != nil {
-			return fmt.Errorf("set the current person: %w", err)
+		if _, err := tx.Exec(ctx, "SELECT set_config('app.session_token_hash', $1, true)", sessionHash); err != nil {
+			return fmt.Errorf("set the session: %w", err)
 		}
 
 		return fn(tx)

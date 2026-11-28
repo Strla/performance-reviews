@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/strla/performance-reviews/internal/api"
+	"github.com/strla/performance-reviews/internal/auth"
+	"github.com/strla/performance-reviews/internal/database"
 )
 
 // HealthPath is the API route that reports whether the server and its database are healthy.
@@ -18,23 +20,40 @@ const (
 	contentSecurityPolicy = "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
 
+// Config is what the root handler serves.
+type Config struct {
+	// Database answers the health check.
+	Database api.Pinger
+	// Store runs the API's queries.
+	Store *database.Store
+	// Cookies makes the session cookie for the address the app is served at.
+	Cookies auth.Cookies
+	// Frontend is the built frontend.
+	Frontend fs.FS
+	Logger   *slog.Logger
+}
+
 // New returns the app's root handler: the API under /api/ and the frontend everywhere else.
-func New(db api.Pinger, frontend fs.FS, logger *slog.Logger) http.Handler {
+func New(config Config) http.Handler {
+	logger := config.Logger
+
 	apiMux := http.NewServeMux()
-	strictHandler := api.NewStrictHandlerWithOptions(api.NewServer(db, logger), nil, api.StrictHTTPServerOptions{
+	server := api.NewServer(config.Database, config.Store, config.Cookies, logger)
+	strictHandler := api.NewStrictHandlerWithOptions(server, nil, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  badRequestHandler(logger),
 		ResponseErrorHandlerFunc: internalErrorHandler(logger),
 	})
 	api.HandlerWithOptions(strictHandler, api.StdHTTPServerOptions{
 		BaseRouter:       apiMux,
+		Middlewares:      []api.MiddlewareFunc{sessions(config.Store, config.Cookies, logger)},
 		ErrorHandlerFunc: badRequestHandler(logger),
 	})
 
 	site := http.NewServeMux()
-	site.Handle("GET /", frontendHandler(frontend))
+	site.Handle("GET /", frontendHandler(config.Frontend))
 
 	root := http.NewServeMux()
-	root.Handle("/api/", apiRoutes(apiMux))
+	root.Handle("/api/", rejectCrossOrigin(logger, apiRoutes(apiMux)))
 	root.Handle("/", site)
 
 	return withMiddleware(logger, root)
