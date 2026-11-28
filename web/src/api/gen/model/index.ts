@@ -5,5 +5,13 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from "./badRequestResponse.zod.ts";
+export * from "./completeSetupBody.zod.ts";
 export * from "./health.zod.ts";
+export * from "./linkSignIn.zod.ts";
+export * from "./me.zod.ts";
 export * from "./problem.zod.ts";
+export * from "./setup.zod.ts";
+export * from "./signInWithLinkBody.zod.ts";
+export * from "./unauthorizedResponse.zod.ts";
+export * from "./unexpectedErrorResponse.zod.ts";

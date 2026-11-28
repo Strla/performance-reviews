@@ -9,13 +9,19 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/strla/performance-reviews/internal/auth"
 	"github.com/strla/performance-reviews/internal/config"
 	"github.com/strla/performance-reviews/internal/database"
+	"github.com/strla/performance-reviews/internal/database/db"
 	"github.com/strla/performance-reviews/internal/httpserver"
 	"github.com/strla/performance-reviews/web"
 )
@@ -23,9 +29,15 @@ import (
 const usage = `Usage: performance-reviews <command>
 
 Commands:
-  serve        serve the app as the app_api role (DATABASE_URL); migrations must have run
-  migrate      run database migrations as the app_owner role (DATABASE_OWNER_URL) and exit
-  healthcheck  exit 0 when the running server reports healthy
+  serve                     serve the app at APP_URL as the app_api role (DATABASE_URL); migrations must
+                            have run. While there is no organization, it logs a link that sets one up.
+  migrate                   run database migrations as the app_owner role (DATABASE_OWNER_URL) and exit
+  admin setup-link          print a link that sets up the organization and its first admin
+  admin login-link <email>  print a link that signs a person in and signs them out everywhere else,
+                            for someone who lost access
+  healthcheck               exit 0 when the running server reports healthy
+
+The admin commands run as the app_owner role (DATABASE_OWNER_URL) and need APP_URL.
 `
 
 func main() {
@@ -54,6 +66,8 @@ func run(args []string, logger *slog.Logger) error {
 		return serve(ctx, cfg, logger)
 	case "migrate":
 		return migrate(ctx, cfg, logger)
+	case "admin":
+		return admin(ctx, cfg, args[1:])
 	case "healthcheck":
 		return healthcheck(ctx, cfg)
 	default:
@@ -63,6 +77,11 @@ func run(args []string, logger *slog.Logger) error {
 }
 
 func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
+	appURL, err := config.ParseAppURL(cfg.AppURL)
+	if err != nil {
+		return err
+	}
+
 	if cfg.DatabaseURL == "" {
 		return errors.New("DATABASE_URL is not set")
 	}
@@ -81,14 +100,27 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		return err
 	}
 
+	store := database.NewStore(pool)
+	if err := logSetupLink(ctx, store, appURL, logger); err != nil {
+		return err
+	}
+
 	frontend, err := web.Dist()
 	if err != nil {
 		return err
 	}
 
+	handler := httpserver.New(httpserver.Config{
+		Database: pool,
+		Store:    store,
+		Cookies:  auth.NewCookies(appURL),
+		Frontend: frontend,
+		Logger:   logger,
+	})
+
 	server := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           httpserver.New(pool, frontend, logger),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -115,20 +147,37 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	return server.Shutdown(shutdownCtx)
 }
 
-func migrate(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
-	if cfg.DatabaseOwnerURL == "" {
-		return errors.New("DATABASE_OWNER_URL is not set")
+// logSetupLink logs a link that sets up the organization and its first admin, while there is none. Anyone
+// who can read the log can use it, as anyone who can start the server could set it up.
+func logSetupLink(ctx context.Context, store *database.Store, appURL *url.URL, logger *slog.Logger) error {
+	token, hash := auth.NewToken()
+
+	var expiresAt time.Time
+	err := store.Anonymous(ctx, pgx.ReadWrite, func(q *db.Queries) error {
+		var err error
+		expiresAt, err = q.CreateSetupLink(ctx, hash)
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("create a setup link: %w", err)
 	}
 
-	pool, err := database.OpenOwnerPool(ctx, cfg.DatabaseOwnerURL)
+	logger.Info("no organization yet: open the setup link to create it and its first admin; "+
+		"once it expires, restart the server or run the admin setup-link command for a new one",
+		"link", auth.SetupLink(appURL, token), "expires_at", expiresAt)
+
+	return nil
+}
+
+func migrate(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
+	pool, err := openOwnerPool(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-
-	if err := database.CheckOwnerRole(ctx, pool); err != nil {
-		return err
-	}
 
 	if err := database.Migrate(ctx, pool); err != nil {
 		return err
@@ -136,6 +185,81 @@ func migrate(ctx context.Context, cfg config.Config, logger *slog.Logger) error 
 
 	logger.Info("database is up to date")
 	return nil
+}
+
+// admin runs an admin command. It prints the link alone on stdout, so a script can use it, and the rest on
+// stderr.
+func admin(ctx context.Context, cfg config.Config, args []string) error {
+	var email string
+	switch {
+	case len(args) == 1 && args[0] == "setup-link":
+	case len(args) == 2 && args[0] == "login-link":
+		email = args[1]
+	default:
+		fmt.Fprint(os.Stderr, usage)
+		return errors.New("usage: admin setup-link, or admin login-link <email>")
+	}
+
+	appURL, err := config.ParseAppURL(cfg.AppURL)
+	if err != nil {
+		return err
+	}
+
+	pool, err := openOwnerPool(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	if err := database.CheckMigrated(ctx, pool); err != nil {
+		return err
+	}
+
+	queries := db.New(pool)
+	token, hash := auth.NewToken()
+
+	var link string
+	var expiresAt time.Time
+	if email == "" {
+		link = auth.SetupLink(appURL, token)
+		expiresAt, err = queries.CreateSetupLink(ctx, hash)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errors.New("setup is already done; to sign someone in, run: admin login-link <email>")
+		}
+	} else {
+		link = auth.SignInLink(appURL, token)
+		expiresAt, err = queries.CreateLoginLink(ctx, db.CreateLoginLinkParams{LinkHash: hash, Email: email})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("no active person has the email address %q", email)
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("create the link: %w", err)
+	}
+
+	fmt.Println(link)
+	fmt.Fprintf(os.Stderr, "The link works once, until %s.\n", expiresAt.UTC().Format("2006-01-02 15:04 MST"))
+
+	return nil
+}
+
+// openOwnerPool connects as app_owner, the only role that may run migrations and admin commands.
+func openOwnerPool(ctx context.Context, cfg config.Config) (*pgxpool.Pool, error) {
+	if cfg.DatabaseOwnerURL == "" {
+		return nil, errors.New("DATABASE_OWNER_URL is not set")
+	}
+
+	pool, err := database.OpenOwnerPool(ctx, cfg.DatabaseOwnerURL)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := database.CheckOwnerRole(ctx, pool); err != nil {
+		pool.Close()
+		return nil, err
+	}
+
+	return pool, nil
 }
 
 func healthcheck(ctx context.Context, cfg config.Config) error {

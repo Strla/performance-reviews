@@ -5,9 +5,16 @@ info:
   license:
     name: AGPL-3.0-only
     identifier: AGPL-3.0-only
+# Every operation needs a signed-in session unless it says otherwise with "security: []".
+security:
+  - session: []
 tags:
   - name: health
     description: Whether the server and its database are working
+  - name: auth
+    description: Signing in and out
+  - name: me
+    description: The signed-in person
 paths:
   /api/health:
     get:
@@ -15,6 +22,7 @@ paths:
       summary: Report whether the server and its database are healthy
       tags:
         - health
+      security: []
       responses:
         "200":
           description: The server and its database are healthy
@@ -29,12 +37,138 @@ paths:
               schema:
                 $ref: "#/components/schemas/Health"
         default:
-          description: An unexpected error
+          $ref: "#/components/responses/UnexpectedError"
+  /api/auth/setup:
+    post:
+      operationId: completeSetup
+      summary: Create the organization and its first admin with a setup link, and sign the admin in
+      description: >-
+        The setup link comes from the server's log at startup, or from the "admin setup-link" command, while
+        the install has no organization. Its token is single use and expires after an hour.
+      tags:
+        - auth
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Setup"
+      responses:
+        "204":
+          description: Signed in
+          headers:
+            Set-Cookie:
+              description: The new session cookie
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          description: The setup link is unknown, used or expired, or setup is already done
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /api/auth/link:
+    post:
+      operationId: signInWithLink
+      summary: Sign in with a sign-in link
+      description: >-
+        The "admin login-link" command makes the link. Its token is single use and expires after 15 minutes.
+        Signing in with it ends the person's other sessions and links.
+      tags:
+        - auth
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LinkSignIn"
+      responses:
+        "204":
+          description: Signed in
+          headers:
+            Set-Cookie:
+              description: The new session cookie
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          description: The link is unknown, used or expired, or its person is deactivated
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /api/auth/sign-out:
+    post:
+      operationId: signOut
+      summary: End the current session
+      description: Succeeds also when there is no session to end.
+      tags:
+        - auth
+      security: []
+      responses:
+        "204":
+          description: Signed out
+          headers:
+            Set-Cookie:
+              description: Removes the session cookie
+              schema:
+                type: string
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /api/me:
+    get:
+      operationId: getMe
+      summary: Return the signed-in person
+      tags:
+        - me
+      responses:
+        "200":
+          description: The signed-in person
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Me"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
 components:
+  securitySchemes:
+    session:
+      description: >-
+        The session cookie, set when signing in. It is named "__Host-session" when the app is served over
+        HTTPS, and "session" on http://localhost during development.
+      type: apiKey
+      in: cookie
+      name: __Host-session
+  responses:
+    BadRequest:
+      description: The request is not valid
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unauthorized:
+      description: Not signed in, or the session has ended
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    UnexpectedError:
+      description: An unexpected error
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
   schemas:
     Problem:
       description: An error, as problem details (RFC 9457).
@@ -77,3 +211,66 @@ components:
           enum:
             - ok
             - unreachable
+    Setup:
+      type: object
+      required:
+        - token
+        - organizationName
+        - name
+        - email
+      properties:
+        token:
+          description: The token from the setup link.
+          type: string
+          minLength: 1
+          maxLength: 64
+        organizationName:
+          type: string
+          minLength: 1
+          maxLength: 200
+        name:
+          description: The first admin's name.
+          type: string
+          minLength: 1
+          maxLength: 200
+        email:
+          description: The first admin's email address.
+          type: string
+          format: email
+          maxLength: 254
+    LinkSignIn:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          description: The token from the sign-in link.
+          type: string
+          minLength: 1
+          maxLength: 64
+    Me:
+      type: object
+      required:
+        - id
+        - name
+        - email
+        - role
+        - organizationName
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          description: >-
+            The address as stored. Not marked as format email, so a client that checks responses never
+            rejects an address the server accepted.
+          type: string
+        role:
+          type: string
+          enum:
+            - admin
+            - member
+        organizationName:
+          type: string

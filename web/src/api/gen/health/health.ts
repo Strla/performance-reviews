@@ -18,7 +18,7 @@ import type {
 } from "@tanstack/react-query";
 
 import { Health } from "../model";
-import type { HealthOutput, Problem } from "../model";
+import type { HealthOutput, UnexpectedErrorResponse } from "../model";
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -80,7 +80,10 @@ export const getGetHealthQueryKey = () => {
 
 export const getGetHealthQueryOptions = <
   TData = Awaited<ReturnType<typeof getHealth>>,
-  TError = globalThis.Error & { info?: Health | Problem; status?: number },
+  TError = globalThis.Error & {
+    info?: Health | UnexpectedErrorResponse;
+    status?: number;
+  },
 >(options?: {
   query?: Partial<
     UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>
@@ -106,14 +109,17 @@ export type GetHealthQueryResult = NonNullable<
   Awaited<ReturnType<typeof getHealth>>
 >;
 export type GetHealthQueryError = globalThis.Error & {
-  info?: Health | Problem;
+  info?: Health | UnexpectedErrorResponse;
   status?: number;
 };
 
 /** @summary Report whether the server and its database are healthy */
 export function useGetHealth<
   TData = Awaited<ReturnType<typeof getHealth>>,
-  TError = globalThis.Error & { info?: Health | Problem; status?: number },
+  TError = globalThis.Error & {
+    info?: Health | UnexpectedErrorResponse;
+    status?: number;
+  },
 >(
   options: {
     query: Partial<
@@ -136,7 +142,10 @@ export function useGetHealth<
 /** @summary Report whether the server and its database are healthy */
 export function useGetHealth<
   TData = Awaited<ReturnType<typeof getHealth>>,
-  TError = globalThis.Error & { info?: Health | Problem; status?: number },
+  TError = globalThis.Error & {
+    info?: Health | UnexpectedErrorResponse;
+    status?: number;
+  },
 >(
   options?: {
     query?: Partial<
@@ -159,7 +168,10 @@ export function useGetHealth<
 /** @summary Report whether the server and its database are healthy */
 export function useGetHealth<
   TData = Awaited<ReturnType<typeof getHealth>>,
-  TError = globalThis.Error & { info?: Health | Problem; status?: number },
+  TError = globalThis.Error & {
+    info?: Health | UnexpectedErrorResponse;
+    status?: number;
+  },
 >(
   options?: {
     query?: Partial<
@@ -174,7 +186,10 @@ export function useGetHealth<
 /** @summary Report whether the server and its database are healthy */
 export function useGetHealth<
   TData = Awaited<ReturnType<typeof getHealth>>,
-  TError = globalThis.Error & { info?: Health | Problem; status?: number },
+  TError = globalThis.Error & {
+    info?: Health | UnexpectedErrorResponse;
+    status?: number;
+  },
 >(
   options?: {
     query?: Partial<

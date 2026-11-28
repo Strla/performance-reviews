@@ -38,7 +38,7 @@ check-versions:
 	@grep -qx 'FROM node:$(NODE_VERSION)-alpine AS web' Dockerfile || (echo 'The Dockerfile does not use node:$(NODE_VERSION)-alpine, the Node version in .nvmrc' && exit 1)
 	@grep -qx 'FROM golang:$(GO_VERSION)-alpine AS build' Dockerfile || (echo 'The Dockerfile does not use golang:$(GO_VERSION)-alpine, the Go version in go.mod' && exit 1)
 	@grep -qx 'RUN npm install --global pnpm@$(PNPM_VERSION)' Dockerfile || (echo 'The Dockerfile does not install pnpm@$(PNPM_VERSION), the version in web/package.json' && exit 1)
-	@grep -qF '"$(POSTGRES_IMAGE)"' internal/database/database_test.go || (echo 'The database tests do not use $(POSTGRES_IMAGE), the image in compose.yaml' && exit 1)
+	@grep -qF '"$(POSTGRES_IMAGE)"' internal/database/databasetest/databasetest.go || (echo 'The database tests do not use $(POSTGRES_IMAGE), the image in compose.yaml' && exit 1)
 
 vuln:
 	go tool govulncheck ./...
