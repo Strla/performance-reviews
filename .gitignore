@@ -13,3 +13,6 @@
 .vscode/*
 !.vscode/extensions.json
 *.log
+/web/playwright-report/
+/web/test-results/
+/web/.vitest/

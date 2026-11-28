@@ -1,0 +1,35 @@
+import type { TFunction } from 'i18next'
+import { describe, expect, it } from 'vitest'
+import { errorMessage, statusOf } from './errors'
+
+// Returns the key, so the test checks which message was chosen.
+const t = ((key: string) => key) as unknown as TFunction
+
+const apiError = (status?: number, info?: unknown) => Object.assign(new Error('request failed'), { status, info })
+
+describe('errorMessage', () => {
+  it.each([
+    { status: undefined, want: 'errors.unreachable' },
+    { status: 400, want: 'errors.badRequest' },
+    { status: 401, want: 'errors.unauthorized' },
+    { status: 403, want: 'errors.forbidden' },
+    { status: 409, want: 'errors.unknown' },
+    { status: 500, want: 'errors.server' },
+    { status: 502, want: 'errors.server' },
+  ])('chooses $want for status $status', ({ status, want }) => {
+    expect(errorMessage(t, apiError(status))).toBe(want)
+  })
+
+  it('never shows the server-written detail', () => {
+    const error = apiError(400, { type: 'about:blank', title: 'Bad Request', status: 400, detail: 'Internal detail' })
+    expect(errorMessage(t, error)).toBe('errors.badRequest')
+  })
+})
+
+describe('statusOf', () => {
+  it('reads the status of an API error and nothing else', () => {
+    expect(statusOf(apiError(404))).toBe(404)
+    expect(statusOf(new TypeError('Failed to fetch'))).toBeUndefined()
+    expect(statusOf(null)).toBeUndefined()
+  })
+})

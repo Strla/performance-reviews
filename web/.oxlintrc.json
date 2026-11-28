@@ -1,11 +1,17 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
+  "plugins": ["react", "typescript", "oxc", "vitest"],
   "categories": { "correctness": "error" },
   "options": { "denyWarnings": true },
-  "ignorePatterns": ["src/api/gen/**"],
+  "ignorePatterns": ["src/api/gen/**", "src/routeTree.gen.ts"],
   "rules": {
     "react/rules-of-hooks": "error",
     "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
+  },
+  "overrides": [
+    {
+      "files": ["src/components/ui/**", "src/routes/**"],
+      "rules": { "react/only-export-components": "off" }
+    }
+  ]
 }

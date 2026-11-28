@@ -43,6 +43,12 @@ jobs:
           make web
           cd web && pnpm lint
 
+      - name: Install the browser for the frontend tests
+        run: cd web && pnpm exec playwright install --with-deps --only-shell chromium
+
+      - name: Test the frontend
+        run: cd web && pnpm test
+
       # Only high and critical advisories block merges; audit.yml runs a full audit every week.
       - name: Check frontend dependencies for known vulnerabilities
         run: cd web && pnpm audit --audit-level=high
@@ -97,11 +103,21 @@ jobs:
 
   image:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -129,17 +145,26 @@ jobs:
           test -n "$script"
           curl --fail --silent --show-error --max-time 10 --output /dev/null "http://127.0.0.1:8080$script"
 
-      - name: Set up the first admin and sign in
+      - name: Install the end-to-end test tools
         run: |
-          link=$(docker compose run --rm --no-deps --no-TTY migrate admin setup-link)
-          token=${link#*#token=}
-          curl --fail-with-body --silent --show-error --max-time 10 --cookie-jar cookies.txt \
-            --header 'Content-Type: application/json' \
-            --data "{\"token\": \"$token\", \"organizationName\": \"CI\", \"name\": \"CI Admin\", \"email\": \"admin@example.com\"}" \
-            http://127.0.0.1:8080/api/auth/setup
-          me=$(curl --fail-with-body --silent --show-error --max-time 10 --cookie cookies.txt http://127.0.0.1:8080/api/me)
-          echo "$me"
-          grep -q '"role":"admin"' <<< "$me"
+          cd web
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps --only-shell chromium
+
+      # Sets up the first admin with a link from the admin command, signs out and signs back in with a sign-in
+      # link, in a real browser; it fails on any console error, uncaught exception or CSP violation.
+      - name: Run the end-to-end tests
+        run: cd web && pnpm test:e2e
+        env:
+          E2E_BASE_URL: http://localhost:8080
+
+      - name: Upload the end-to-end test report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: web/playwright-report/
+          retention-days: 14
 
       - name: Show container state and logs
         if: failure()
