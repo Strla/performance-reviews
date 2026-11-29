@@ -81,6 +81,8 @@ func logRequests(logger *slog.Logger, next http.Handler) http.Handler {
 			attrs := []any{
 				"method", r.Method,
 				"path", r.URL.Path,
+				// The address the connection came from: behind a reverse proxy, the proxy's.
+				"remote_addr", r.RemoteAddr,
 				"pattern", r.Pattern,
 				"status", status,
 				"duration_ms", float64(time.Since(start).Microseconds()) / 1000,

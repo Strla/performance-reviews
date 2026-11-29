@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -72,7 +73,7 @@ func (s *Server) CompleteSetup(ctx context.Context, request CompleteSetupRequest
 		return CompleteSetup403ApplicationProblemPlusJSONResponse(problem(http.StatusForbidden, "This setup link is invalid, used or expired, or setup is already done.")), nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("complete setup: %w", err)
 	}
 
 	return CompleteSetup204Response{Headers: CompleteSetup204ResponseHeaders{SetCookie: &cookie}}, nil
@@ -92,7 +93,7 @@ func (s *Server) SignInWithLink(ctx context.Context, request SignInWithLinkReque
 		return SignInWithLink403ApplicationProblemPlusJSONResponse(problem(http.StatusForbidden, "This sign-in link is invalid, used or expired.")), nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("sign in with a link: %w", err)
 	}
 
 	return SignInWithLink204Response{Headers: SignInWithLink204ResponseHeaders{SetCookie: &cookie}}, nil
@@ -127,7 +128,7 @@ func (s *Server) SignOut(ctx context.Context, _ SignOutRequestObject) (SignOutRe
 			return q.EndSession(ctx, session.TokenHash)
 		})
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("end the session: %w", err)
 		}
 	}
 
@@ -150,10 +151,14 @@ func (s *Server) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeResponse
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The session ended after the session middleware checked it.
-		return GetMe401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse(problem(http.StatusUnauthorized, SessionEnded))}, nil
+		challenge, removal := SessionChallenge, s.cookies.Removal().String()
+		return GetMe401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse{
+			Body:    problem(http.StatusUnauthorized, SessionEnded),
+			Headers: UnauthorizedResponseHeaders{WWWAuthenticate: &challenge, SetCookie: &removal},
+		}}, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("get the signed-in person: %w", err)
 	}
 
 	return GetMe200JSONResponse{

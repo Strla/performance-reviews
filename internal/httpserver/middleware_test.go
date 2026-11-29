@@ -63,7 +63,7 @@ func newMiddlewareServer(t *testing.T, handler http.Handler) (*httptest.Server, 
 	logs := &logBuffer{}
 	logger := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-	server := httptest.NewServer(withMiddleware(logger, handler))
+	server := httptest.NewServer(withMiddleware(logger, false, handler))
 	t.Cleanup(server.Close)
 
 	return server, logs
@@ -258,6 +258,8 @@ func TestAccessLogRecordsWhatTheClientGot(t *testing.T) {
 			}
 			if access := logs.find(t, "request"); access == nil || access["status"] != float64(test.wantStatus) {
 				t.Errorf("access log = %v, want status %d", access, test.wantStatus)
+			} else if remote, _ := access["remote_addr"].(string); !strings.HasPrefix(remote, "127.0.0.1:") {
+				t.Errorf("access log remote_addr = %q, want the client's address", remote)
 			}
 		})
 	}

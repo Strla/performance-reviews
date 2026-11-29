@@ -159,6 +159,17 @@ components:
             $ref: "#/components/schemas/Problem"
     Unauthorized:
       description: Not signed in, or the session has ended
+      headers:
+        WWW-Authenticate:
+          description: >-
+            The challenge RFC 9110 requires with every 401. The app signs in with a session cookie, not with
+            HTTP authentication, so browsers ask for nothing.
+          schema:
+            type: string
+        Set-Cookie:
+          description: Removes a session cookie whose session has ended
+          schema:
+            type: string
       content:
         application/problem+json:
           schema:

@@ -45,27 +45,6 @@ func (q *Queries) CreatePerson(ctx context.Context, arg CreatePersonParams) (Per
 	return i, err
 }
 
-const getPerson = `-- name: GetPerson :one
-SELECT id, organization_id, email, name, role, status, created_at, updated_at FROM people
-WHERE id = $1
-`
-
-func (q *Queries) GetPerson(ctx context.Context, id uuid.UUID) (Person, error) {
-	row := q.db.QueryRow(ctx, getPerson, id)
-	var i Person
-	err := row.Scan(
-		&i.ID,
-		&i.OrganizationID,
-		&i.Email,
-		&i.Name,
-		&i.Role,
-		&i.Status,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const getPersonByEmail = `-- name: GetPersonByEmail :one
 SELECT id, organization_id, email, name, role, status, created_at, updated_at FROM people
 WHERE organization_id = $1 AND lower(email) = lower($2)

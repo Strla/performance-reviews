@@ -1,6 +1,7 @@
 -- +goose Up
 -- One organization per install in v1. The index also makes first-admin setup race-free: a second setup
--- waits for the first to commit and then fails with unique_violation, whatever the isolation level.
+-- waits for the first to commit and then fails with unique_violation, which complete_setup turns into no row
+-- (under SERIALIZABLE it would fail with a serialization error instead; the app uses READ COMMITTED).
 CREATE UNIQUE INDEX organizations_single_row ON organizations ((true));
 
 ALTER TABLE organizations ADD CONSTRAINT organizations_name_check CHECK (btrim(name) <> '');

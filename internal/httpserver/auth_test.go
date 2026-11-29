@@ -3,10 +3,8 @@ package httpserver
 import (
 	"encoding/json"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -111,6 +109,9 @@ func wantProblem(t *testing.T, step string, got result, status int, detail strin
 	t.Helper()
 
 	wantStatus(t, step, got, status)
+	if challenge := got.header.Get("WWW-Authenticate"); (status == http.StatusUnauthorized) != (challenge != "") {
+		t.Errorf("%s: WWW-Authenticate = %q; a 401 must carry one, other statuses not", step, challenge)
+	}
 	if contentType := got.header.Get("Content-Type"); contentType != problemContentType {
 		t.Errorf("%s: Content-Type = %q, want %q", step, contentType, problemContentType)
 	}
@@ -129,7 +130,7 @@ func TestSignInAndOut(t *testing.T) {
 	postgres := databasetest.Start(t)
 	ctx := t.Context()
 
-	if err := database.Migrate(ctx, postgres.Owner); err != nil {
+	if _, err := database.Migrate(ctx, postgres.Owner); err != nil {
 		t.Fatal(err)
 	}
 	store := database.NewStore(postgres.API)
@@ -138,14 +139,13 @@ func TestSignInAndOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(New(Config{
+	server := newTestServerWithConfig(t, Config{
+		AppURL:   appURL,
 		Database: postgres.API,
 		Store:    store,
 		Cookies:  auth.NewCookies(appURL),
 		Frontend: builtFrontend,
-		Logger:   slog.New(slog.DiscardHandler),
-	}))
-	t.Cleanup(server.Close)
+	})
 
 	ana := newBrowser(t, server.URL)
 
@@ -164,6 +164,10 @@ func TestSignInAndOut(t *testing.T) {
 	badEmail := setup
 	badEmail.Email = "Ana <ana@example.com>"
 	wantProblem(t, "setup with a bad email", ana.do(http.MethodPost, "/api/auth/setup", badEmail, nil), http.StatusBadRequest, "email address")
+
+	nul := setup
+	nul.OrganizationName = "Ex\x00ample"
+	wantProblem(t, "setup with a NUL in the name", ana.do(http.MethodPost, "/api/auth/setup", nul, nil), http.StatusBadRequest, "cannot be used")
 
 	wrongToken := setup
 	wrongToken.Token = "wrong"
@@ -304,5 +308,69 @@ func TestSignedInOperationsNeedACookie(t *testing.T) {
 	got := send(t, http.MethodGet, server.URL+"/api/me")
 	if got.status != http.StatusUnauthorized || got.header.Get("Content-Type") != problemContentType || got.header.Get("Cache-Control") != "no-store" {
 		t.Errorf("GET /api/me = %d, %q, %q; want a 401 problem that is not stored", got.status, got.header.Get("Content-Type"), got.header.Get("Cache-Control"))
+	}
+}
+
+func TestHSTSOnlyOverHTTPS(t *testing.T) {
+	for _, test := range []struct {
+		appURL string
+		want   string
+	}{
+		{appURL: "https://reviews.example.com", want: "max-age=31536000"},
+		{appURL: "http://localhost:8080", want: ""},
+	} {
+		t.Run(test.appURL, func(t *testing.T) {
+			appURL, err := url.Parse(test.appURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			server := newTestServerWithConfig(t, Config{AppURL: appURL, Database: fakeDatabase{}, Frontend: builtFrontend})
+
+			for _, path := range []string{"/", HealthPath} {
+				if got := send(t, http.MethodGet, server.URL+path).header.Get("Strict-Transport-Security"); got != test.want {
+					t.Errorf("%s: Strict-Transport-Security = %q, want %q", path, got, test.want)
+				}
+			}
+		})
+	}
+}
+
+// An older browser sends Origin but no Sec-Fetch-Site; behind a proxy that rewrites Host, the Origin no longer
+// matches it, so only APP_URL's trusted origin lets the request through.
+func TestCrossOriginTrustsAppURL(t *testing.T) {
+	appURL, err := url.Parse("https://reviews.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct {
+		name   string
+		appURL *url.URL
+		origin string
+		want   int
+	}{
+		{name: "the app's origin", appURL: appURL, origin: "https://reviews.example.com", want: http.StatusNoContent},
+		{name: "another origin", appURL: appURL, origin: "https://evil.example", want: http.StatusForbidden},
+		{name: "the app's origin, not configured", appURL: nil, origin: "https://reviews.example.com", want: http.StatusForbidden},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := newTestServerWithConfig(t, Config{AppURL: test.appURL, Database: fakeDatabase{}, Frontend: builtFrontend})
+
+			request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+"/api/auth/sign-out", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.Header.Set("Origin", test.origin)
+
+			response, err := http.DefaultClient.Do(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			closeBody(t, response)
+
+			if response.StatusCode != test.want {
+				t.Errorf("status = %d, want %d", response.StatusCode, test.want)
+			}
+		})
 	}
 }

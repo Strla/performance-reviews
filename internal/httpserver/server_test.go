@@ -34,7 +34,21 @@ var builtFrontend = fstest.MapFS{
 func newTestServer(t *testing.T, db fakeDatabase, frontend fstest.MapFS) *httptest.Server {
 	t.Helper()
 
-	server := httptest.NewServer(New(Config{Database: db, Frontend: frontend, Logger: slog.New(slog.DiscardHandler)}))
+	return newTestServerWithConfig(t, Config{Database: db, Frontend: frontend})
+}
+
+func newTestServerWithConfig(t *testing.T, config Config) *httptest.Server {
+	t.Helper()
+
+	if config.Logger == nil {
+		config.Logger = slog.New(slog.DiscardHandler)
+	}
+	handler, err := New(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
 	return server
