@@ -33,6 +33,7 @@
     --color-secondary: var(--secondary);
     --color-primary-foreground: var(--primary-foreground);
     --color-primary: var(--primary);
+    --color-link: var(--link);
     --color-popover-foreground: var(--popover-foreground);
     --color-popover: var(--popover);
     --color-card-foreground: var(--card-foreground);
@@ -56,17 +57,21 @@
     --popover: oklch(1 0 0);
     --popover-foreground: oklch(0.145 0 0);
     --primary: oklch(0.488 0.243 264.376);
+    /* Links: the primary blue (6.8:1 on white). */
+    --link: oklch(0.488 0.243 264.376);
     --primary-foreground: oklch(0.97 0.014 254.604);
     --secondary: oklch(0.967 0.001 286.375);
     --secondary-foreground: oklch(0.21 0.006 285.885);
     --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
+    /* Changed from the preset (0.556): 4.6:1 on --muted, where the preset gave 4.3. */
+    --muted-foreground: oklch(0.54 0 0);
     --accent: oklch(0.97 0 0);
     --accent-foreground: oklch(0.205 0 0);
     --destructive: oklch(0.577 0.245 27.325);
     --border: oklch(0.922 0 0);
     --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
+    /* Changed from the preset (0.708): focus rings need 3:1; this gives 3.9 on white, the preset 2.6. */
+    --ring: oklch(0.6 0 0);
     --chart-1: oklch(0.809 0.105 251.813);
     --chart-2: oklch(0.623 0.214 259.815);
     --chart-3: oklch(0.546 0.245 262.881);
@@ -80,7 +85,7 @@
     --sidebar-accent: oklch(0.97 0 0);
     --sidebar-accent-foreground: oklch(0.205 0 0);
     --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    --sidebar-ring: oklch(0.6 0 0);
 }
 
 .dark {
@@ -91,6 +96,8 @@
     --popover: oklch(0.205 0 0);
     --popover-foreground: oklch(0.985 0 0);
     --primary: oklch(0.424 0.199 265.638);
+    /* Links: the dark primary is too dark for text (2.2:1), so the lighter blue of the sidebar (5.3:1). */
+    --link: oklch(0.623 0.214 259.815);
     --primary-foreground: oklch(0.97 0.014 254.604);
     --secondary: oklch(0.274 0.006 286.033);
     --secondary-foreground: oklch(0.985 0 0);
@@ -216,7 +223,7 @@
     }
 }
 /* Base UI hides native scrollbars in ScrollArea and Select with an inline <style> element, which the
-   Content-Security-Policy blocks; CSPProvider in main.tsx turns that off, and these are its rules. */
+   Content-Security-Policy blocks; CSPProvider in App.tsx turns that off, and these are its rules. */
 .base-ui-disable-scrollbar {
   scrollbar-width: none;
 }

@@ -18,12 +18,12 @@
     "home": "Home"
   },
   "account": {
-    "menu": "Account",
     "role": {
       "admin": "Administrator",
       "member": "Member"
     },
-    "signOut": "Sign out"
+    "signOut": "Sign out",
+    "signOutFailed": "Signing out failed, so you are still signed in. Try again."
   },
   "theme": {
     "label": "Theme",

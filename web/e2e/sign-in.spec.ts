@@ -20,7 +20,7 @@ test('the first admin sets up, signs out and signs back in with a sign-in link',
   })
 
   await test.step('sign out', async () => {
-    await page.getByRole('button', { name: 'Account' }).click()
+    await page.getByRole('button', { name: /Ana Kovač/ }).click()
     await page.getByRole('menuitem', { name: 'Sign out' }).click()
 
     await expect(page).toHaveURL(/\/sign-in$/)

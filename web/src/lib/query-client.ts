@@ -1,5 +1,5 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
-import { statusOf } from '@/lib/errors'
+import { isNetworkError, statusOf } from '@/lib/errors'
 
 // onUnauthorized runs when any request answers 401: the session ended while the page was open.
 export function createQueryClient(onUnauthorized: () => void) {
@@ -15,10 +15,11 @@ export function createQueryClient(onUnauthorized: () => void) {
         // Data fetched in the last 30 seconds is fresh, so focusing the tab or opening a page again does not
         // fetch it again.
         staleTime: 30_000,
-        // Answers the server gave on purpose (4xx) are final; network failures and 5xx are retried twice.
+        // Network failures and 5xx are retried twice. Answers the server gave on purpose (4xx) are final, and so
+        // is an answer the client could not read, which would not read any better the next time.
         retry: (failureCount, error) => {
           const status = statusOf(error)
-          return (status === undefined || status >= 500) && failureCount < 2
+          return (isNetworkError(error) || (status !== undefined && status >= 500)) && failureCount < 2
         },
       },
     },

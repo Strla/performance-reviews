@@ -1,2 +1,10 @@
+# What dependencies may do when installed (pnpm 12 asks for each).
 allowBuilds:
+  # esbuild runs without its install script.
   esbuild: false
+permissions:
+  # These packages offer skills for AI coding agents; the project does not take them from dependencies.
+  '@tanstack/react-router':
+    skills: false
+  '@tanstack/router-plugin':
+    skills: false

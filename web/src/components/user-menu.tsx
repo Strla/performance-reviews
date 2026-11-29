@@ -35,14 +35,22 @@ export function UserMenu({ trigger }: { trigger: ReactElement }) {
     },
   })
 
+  // A failed sign-out leaves the person signed in, so the menu stays open and says so.
+  const onOpenChange = (open: boolean) => {
+    if (!open) {
+      signOutMutation.reset()
+    }
+  }
+
   if (!me) {
     return null
   }
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger render={trigger} aria-label={t('account.menu')}>
-        <Avatar className="size-8 rounded-md">
+    <DropdownMenu onOpenChange={onOpenChange}>
+      {/* The trigger's accessible name is the visible name and email, so voice control finds it by name. */}
+      <DropdownMenuTrigger render={trigger}>
+        <Avatar aria-hidden className="size-8 rounded-md">
           <AvatarFallback className="rounded-md text-xs">{initials(me.name)}</AvatarFallback>
         </Avatar>
         <span className="grid flex-1 text-left text-sm leading-tight">
@@ -79,10 +87,15 @@ export function UserMenu({ trigger }: { trigger: ReactElement }) {
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => signOutMutation.mutate()} disabled={signOutMutation.isPending}>
+        <DropdownMenuItem closeOnClick={false} onClick={() => signOutMutation.mutate()} disabled={signOutMutation.isPending}>
           <LogOutIcon />
           {t('account.signOut')}
         </DropdownMenuItem>
+        {signOutMutation.isError && (
+          <p role="alert" className="px-2 py-1.5 text-sm text-destructive">
+            {t('account.signOutFailed')}
+          </p>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )

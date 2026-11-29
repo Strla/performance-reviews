@@ -1,12 +1,14 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc", "vitest"],
+  "plugins": ["react", "typescript", "oxc", "vitest", "jsx-a11y"],
   "categories": { "correctness": "error" },
   "options": { "denyWarnings": true },
   "ignorePatterns": ["src/api/gen/**", "src/routeTree.gen.ts"],
   "rules": {
     "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
+    "react/only-export-components": ["warn", { "allowConstantExport": true }],
+    // It would turn role="status" into <output>, which is for results of a calculation, not loading messages.
+    "jsx-a11y/prefer-tag-over-role": "off"
   },
   "overrides": [
     {
