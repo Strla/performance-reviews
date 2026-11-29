@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 
 	"github.com/jackc/pgx/v5"
 
@@ -27,6 +28,7 @@ func sessions(store *database.Store, cookies auth.Cookies, logger *slog.Logger) 
 			token, ok := cookies.Token(r)
 			if !ok {
 				if needsSession {
+					w.Header().Set("WWW-Authenticate", api.SessionChallenge)
 					writeProblem(w, http.StatusUnauthorized, api.NotSignedIn)
 					return
 				}
@@ -44,6 +46,7 @@ func sessions(store *database.Store, cookies auth.Cookies, logger *slog.Logger) 
 				})
 				if errors.Is(err, pgx.ErrNoRows) {
 					http.SetCookie(w, cookies.Removal())
+					w.Header().Set("WWW-Authenticate", api.SessionChallenge)
 					writeProblem(w, http.StatusUnauthorized, api.SessionEnded)
 					return
 				}
@@ -58,21 +61,30 @@ func sessions(store *database.Store, cookies auth.Cookies, logger *slog.Logger) 
 	}
 }
 
-// rejectCrossOrigin answers 403 to requests that change data and come from another site's page, judged by
-// the browser's Sec-Fetch-Site header, or by Origin against Host in older browsers. The SameSite=Strict
-// session cookie already keeps such requests from being signed in; this also covers the steps that need no
-// session, such as signing in, so another site cannot sign a visitor in to an account of its choosing.
-func rejectCrossOrigin(logger *slog.Logger, next http.Handler) http.Handler {
+// newCrossOriginCheck returns middleware that answers 403 to requests that change data and come from another
+// site's page, judged by the browser's Sec-Fetch-Site header, or by Origin against Host in older browsers. The
+// SameSite=Strict session cookie already keeps such requests from being signed in; this also covers the steps
+// that need no session, such as signing in, so another site cannot sign a visitor in to an account of its
+// choosing. appURL's origin is trusted, so an older browser's request still passes behind a proxy that
+// rewrites the Host header, as nginx does by default.
+func newCrossOriginCheck(logger *slog.Logger, appURL *url.URL) (func(http.Handler) http.Handler, error) {
 	protection := http.NewCrossOriginProtection()
-
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := protection.Check(r); err != nil {
-			logger.Warn("cross-origin request rejected", "method", r.Method, "path", r.URL.Path,
-				"origin", r.Header.Get("Origin"), "sec_fetch_site", r.Header.Get("Sec-Fetch-Site"))
-			writeProblem(w, http.StatusForbidden, "Requests that change data must come from the app's own pages.")
-			return
+	if appURL != nil {
+		if err := protection.AddTrustedOrigin(appURL.Scheme + "://" + appURL.Host); err != nil {
+			return nil, err
 		}
+	}
 
-		next.ServeHTTP(w, r)
-	})
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if err := protection.Check(r); err != nil {
+				logger.Warn("cross-origin request rejected", "method", r.Method, "path", r.URL.Path,
+					"origin", r.Header.Get("Origin"), "sec_fetch_site", r.Header.Get("Sec-Fetch-Site"))
+				writeProblem(w, http.StatusForbidden, "Requests that change data must come from the app's own pages.")
+				return
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}, nil
 }

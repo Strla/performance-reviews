@@ -23,7 +23,7 @@ func migrated(t *testing.T) *databasetest.Database {
 	t.Helper()
 
 	database := databasetest.Start(t)
-	if err := Migrate(t.Context(), database.Owner); err != nil {
+	if _, err := Migrate(t.Context(), database.Owner); err != nil {
 		t.Fatal(err)
 	}
 
@@ -272,6 +272,21 @@ func TestRowLevelSecurity(t *testing.T) {
 			t.Errorf("%s: %d organizations visible, want %d", step.name, got, min(step.people, 1))
 		}
 	}
+
+	t.Run("the session ends with its transaction, also for queries outside the Store", func(t *testing.T) {
+		if err := store.AsSession(ctx, anaSession, pgx.ReadOnly, func(*db.Queries) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+
+		// The same connection, as the only one in the pool, used directly rather than through the Store.
+		var setting string
+		if err := store.pool.QueryRow(ctx, "SELECT current_setting('app.session_token_hash', true)").Scan(&setting); err != nil {
+			t.Fatal(err)
+		}
+		if setting != "" {
+			t.Errorf("app.session_token_hash after the transaction = %q, want it empty", setting)
+		}
+	})
 
 	t.Run("a session-level setting does not reach a transaction without a session", func(t *testing.T) {
 		if _, err := store.pool.Exec(ctx, "SELECT set_config('app.session_token_hash', $1, false)", hex.EncodeToString(anaSession)); err != nil {

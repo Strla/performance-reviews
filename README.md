@@ -22,7 +22,7 @@ Self-hosted, open-source performance reviews, 1:1s, goals and feedback, installe
 - Separate database roles for migrations, requests and jobs, checked at startup, with time limits on every request; a `people` table; and sqlc-generated queries run one transaction per request.
 - Sign-in backend: first-admin setup with a one-time link that the server logs while there is no organization, sign-in links for recovery from an admin command, sessions in an HttpOnly, SameSite=Strict cookie (30 days at most, 7 days idle), sign-out, and `GET /api/me`. Only token hashes are stored. Requests that change data from another site's page are rejected.
 - Setup and sign-in pages, and a signed-in shell with a sidebar, the account menu and light, dark or system themes; every string translatable, and status colours (on track, at risk, behind, recognition, inactive) as named theme tokens.
-- Row-level security on people and organizations. The database works out the current person from the session itself: the server passes the session's token hash, never a person's id, and the request role cannot read sessions or links, so not even injected SQL can act as someone else.
+- Row-level security on people and organizations. The database works out the current person from the session itself: the server passes the session's token hash, never a person's id, and the request role cannot read sessions or links, so injected SQL cannot pick whom to act as. It could still reuse the hash of the request it runs in, and a database that logs statements with their parameters records the hashes, so such logs need the same care as the database.
 - Security headers (strict Content-Security-Policy, nosniff, no referrer), read and write timeouts, body limits, JSON request logs.
 - Tests against a real Postgres in Docker, frontend tests in a real Chromium, an end-to-end test of setup, sign-out and sign-in against the built image that fails on any console error or Content-Security-Policy violation, CI with the race detector, golangci-lint, govulncheck, actionlint, oxlint, `pnpm audit`, checks that generated code, `go.mod` and the versions across files agree, and a smoke test that builds the image, starts it with Postgres and loads the page. A weekly workflow audits every frontend dependency.
 
@@ -75,7 +75,7 @@ reviews.example.com {
 }
 ```
 
-Caddy needs a DNS record for the name pointing at the server, and ports 80 and 443 open. Set `APP_URL` in `.env` to the address people use, here `https://reviews.example.com`: sign-in links start with it, and over HTTPS the session cookie is a `Secure`, `__Host-` cookie. The app refuses to start with an `http://` address other than localhost.
+Caddy needs a DNS record for the name pointing at the server, and ports 80 and 443 open. Set `APP_URL` in `.env` to the address people use, here `https://reviews.example.com`: sign-in links start with it, and over HTTPS the session cookie is a `Secure`, `__Host-` cookie, and every response tells browsers to use only HTTPS for a year (HSTS). The app refuses to start with an `http://` address other than localhost.
 
 ## Signing in
 
@@ -96,7 +96,7 @@ The app never connects as a superuser. [`deploy/postgres/bootstrap.sql`](deploy/
 | `app_api` | the `serve` command (`DATABASE_URL`) | read and write only what each migration grants it, through row-level security; sessions and links only through database functions |
 | `app_worker` | background jobs (planned) | the same, through its own grants |
 
-`migrate` refuses to run as any role but `app_owner`. `serve` refuses to start if its role is, or is a member of, a superuser or a role that bypasses row-level security, if it owns tables, or if a migration has not been applied. The app sets its session time limits itself when it connects; a setting in the database URL, such as `&statement_timeout=30s`, overrides one.
+`migrate` refuses to run as any role but `app_owner`. `serve` refuses to start if its role is, or is a member of, a superuser or a role that bypasses row-level security, if it owns tables, or if a migration has not been applied. The app sets its session time limits itself when it connects; a setting in the database URL overrides one, written either as `&statement_timeout=30s` or as `&options=-c%20statement_timeout%3D30s`.
 
 ### Using your own Postgres
 

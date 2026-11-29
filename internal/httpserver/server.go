@@ -2,9 +2,11 @@
 package httpserver
 
 import (
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/strla/performance-reviews/internal/api"
@@ -22,6 +24,9 @@ const (
 
 // Config is what the root handler serves.
 type Config struct {
+	// AppURL is the address people open the app at. Over HTTPS every response asks browsers to use HTTPS only
+	// (HSTS), and the cross-origin check trusts its origin, also behind a proxy that changes the Host header.
+	AppURL *url.URL
 	// Database answers the health check.
 	Database api.Pinger
 	// Store runs the API's queries.
@@ -30,12 +35,18 @@ type Config struct {
 	Cookies auth.Cookies
 	// Frontend is the built frontend.
 	Frontend fs.FS
-	Logger   *slog.Logger
+	// Logger receives the access log and the errors of requests.
+	Logger *slog.Logger
 }
 
 // New returns the app's root handler: the API under /api/ and the frontend everywhere else.
-func New(config Config) http.Handler {
+func New(config Config) (http.Handler, error) {
 	logger := config.Logger
+
+	crossOrigin, err := newCrossOriginCheck(logger, config.AppURL)
+	if err != nil {
+		return nil, fmt.Errorf("set up the cross-origin check: %w", err)
+	}
 
 	apiMux := http.NewServeMux()
 	server := api.NewServer(config.Database, config.Store, config.Cookies, logger)
@@ -53,21 +64,26 @@ func New(config Config) http.Handler {
 	site.Handle("GET /", frontendHandler(config.Frontend))
 
 	root := http.NewServeMux()
-	root.Handle("/api/", rejectCrossOrigin(logger, apiRoutes(apiMux)))
+	root.Handle("/api/", crossOrigin(apiRoutes(apiMux)))
 	root.Handle("/", site)
 
-	return withMiddleware(logger, root)
+	https := config.AppURL != nil && config.AppURL.Scheme == "https"
+	return withMiddleware(logger, https, root), nil
 }
 
 // withMiddleware wraps every response. The body limit wraps net/http's own ResponseWriter, so an oversized
 // body can also close the connection, and panics are recovered inside the headers and the access log.
-func withMiddleware(logger *slog.Logger, handler http.Handler) http.Handler {
-	return limitRequestBodies(logRequests(logger, setSecurityHeaders(recoverPanics(logger, handler))))
+func withMiddleware(logger *slog.Logger, https bool, handler http.Handler) http.Handler {
+	return limitRequestBodies(logRequests(logger, setSecurityHeaders(https, recoverPanics(logger, handler))))
 }
 
-func setSecurityHeaders(next http.Handler) http.Handler {
+func setSecurityHeaders(https bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		header := w.Header()
+		if https {
+			// A year, without includeSubDomains: the app does not speak for the domain's other hosts.
+			header.Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		header.Set("Content-Security-Policy", contentSecurityPolicy)
 		header.Set("X-Content-Type-Options", "nosniff")
 		header.Set("Referrer-Policy", "no-referrer")

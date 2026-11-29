@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -59,8 +60,9 @@ func open(ctx context.Context, url string, settings map[string]string) (*pgxpool
 		return nil, fmt.Errorf("parse database URL: %w", err)
 	}
 
+	inOptions := optionSettings(config.ConnConfig.RuntimeParams["options"])
 	for name, value := range settings {
-		if _, set := config.ConnConfig.RuntimeParams[name]; !set {
+		if _, set := config.ConnConfig.RuntimeParams[name]; !set && !inOptions[name] {
 			config.ConnConfig.RuntimeParams[name] = value
 		}
 	}
@@ -78,17 +80,43 @@ func open(ctx context.Context, url string, settings map[string]string) (*pgxpool
 	return pool, nil
 }
 
-// Migrate applies every migration that has not run yet. The pool must connect as the role that owns the tables.
-func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+// optionSettings returns the names of the settings in a connection's options parameter, which a URL can set
+// as options=-c%20statement_timeout%3D5s; libpq also accepts the forms "-cname=value" and "--name=value".
+func optionSettings(options string) map[string]bool {
+	names := map[string]bool{}
+	fields := strings.Fields(options)
+	for i, field := range fields {
+		var setting string
+		switch {
+		case field == "-c" && i+1 < len(fields):
+			setting = fields[i+1]
+		case strings.HasPrefix(field, "--"):
+			setting = field[2:]
+		case strings.HasPrefix(field, "-c"):
+			setting = field[2:]
+		default:
+			continue
+		}
+		if name, _, found := strings.Cut(setting, "="); found {
+			names[strings.ReplaceAll(name, "-", "_")] = true
+		}
+	}
+
+	return names
+}
+
+// Migrate applies every migration that has not run yet and returns the versions it applied. The pool must
+// connect as the role that owns the tables.
+func Migrate(ctx context.Context, pool *pgxpool.Pool) ([]int64, error) {
 	migrations, err := fs.Sub(migrationFiles, "migrations")
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	return migrate(ctx, pool, migrations)
 }
 
-func migrate(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS) (err error) {
+func migrate(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS) (applied []int64, err error) {
 	db := stdlib.OpenDBFromPool(pool)
 	defer func() {
 		err = errors.Join(err, db.Close())
@@ -96,19 +124,25 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS) (err err
 
 	locker, err := lock.NewPostgresSessionLocker()
 	if err != nil {
-		return fmt.Errorf("prepare migration lock: %w", err)
+		return nil, fmt.Errorf("prepare migration lock: %w", err)
 	}
 
 	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations, goose.WithSessionLocker(locker))
 	if err != nil {
-		return fmt.Errorf("prepare migrations: %w", err)
+		return nil, fmt.Errorf("prepare migrations: %w", err)
 	}
 
-	if _, err := provider.Up(ctx); err != nil {
-		return fmt.Errorf("run migrations: %w", err)
+	results, err := provider.Up(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("run migrations: %w", err)
 	}
 
-	return nil
+	applied = make([]int64, 0, len(results))
+	for _, result := range results {
+		applied = append(applied, result.Source.Version)
+	}
+
+	return applied, nil
 }
 
 // CheckOwnerRole returns an error unless the pool connects as app_owner. Run as any other role, migrations
@@ -153,7 +187,7 @@ func checkMigrated(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS) (e
 
 	pending, err := hasPending(ctx, db, migrations)
 	if err != nil {
-		return fmt.Errorf("check migrations (DATABASE_URL must use the app_api role): %w", err)
+		return fmt.Errorf("check migrations (the database role must be able to read goose_db_version): %w", err)
 	}
 	if pending {
 		return errors.New("the database has migrations that have not been applied; run the migrate command first")

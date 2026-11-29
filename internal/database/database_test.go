@@ -3,6 +3,7 @@ package database
 import (
 	"io"
 	"io/fs"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -68,10 +69,21 @@ func TestMigrate(t *testing.T) {
 		t.Errorf("CheckMigrated took %v on an unmigrated database, want under a second", elapsed)
 	}
 
-	for attempt := 1; attempt <= 2; attempt++ {
-		if err := Migrate(t.Context(), db.Owner); err != nil {
-			t.Fatalf("migrate attempt %d: %v", attempt, err)
-		}
+	files, err := fs.Glob(migrationFiles, "migrations/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied, err := Migrate(t.Context(), db.Owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(applied) != len(files) || applied[0] != 1 || !slices.IsSorted(applied) {
+		t.Errorf("first run applied %v, want every one of the %d migrations in order", applied, len(files))
+	}
+
+	applied, err = Migrate(t.Context(), db.Owner)
+	if err != nil || len(applied) != 0 {
+		t.Fatalf("second run applied %v, %v; want nothing", applied, err)
 	}
 
 	if !tableExists(t, db.Owner, "organizations") {
@@ -85,6 +97,27 @@ func TestMigrate(t *testing.T) {
 	err = checkMigrated(t.Context(), db.API, withPendingMigration(t))
 	if err == nil || !strings.Contains(err.Error(), "have not been applied") {
 		t.Fatalf("CheckMigrated with a pending migration: err = %v, want \"have not been applied\"", err)
+	}
+}
+
+func TestOptionSettings(t *testing.T) {
+	tests := []struct {
+		options string
+		want    []string
+	}{
+		{options: "", want: nil},
+		{options: "-c statement_timeout=5s", want: []string{"statement_timeout"}},
+		{options: "-cstatement_timeout=5s -c lock_timeout=1s", want: []string{"lock_timeout", "statement_timeout"}},
+		{options: "--idle-in-transaction-session-timeout=1min", want: []string{"idle_in_transaction_session_timeout"}},
+		{options: "-c", want: nil},
+		{options: "--verbose", want: nil},
+	}
+
+	for _, test := range tests {
+		got := slices.Sorted(maps.Keys(optionSettings(test.options)))
+		if !slices.Equal(got, test.want) {
+			t.Errorf("optionSettings(%q) = %q, want %q", test.options, got, test.want)
+		}
 	}
 }
 
@@ -130,6 +163,16 @@ func TestPoolSettings(t *testing.T) {
 		t.Errorf("statement_timeout from the URL = %s, want 5s", value)
 	}
 
+	inOptions, err := OpenRequestPool(ctx, db.RoleURL(t, "app_api")+"&options=-c%20statement_timeout%3D7s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(inOptions.Close)
+
+	if value, _ := setting(inOptions, "statement_timeout"); value != "7s" {
+		t.Errorf("statement_timeout from the URL's options = %s, want 7s", value)
+	}
+
 	ownerPool, err := OpenOwnerPool(ctx, db.RoleURL(t, "app_owner"))
 	if err != nil {
 		t.Fatal(err)
@@ -148,7 +191,7 @@ func TestMigrateFromSeveralInstancesAtOnce(t *testing.T) {
 	firstRelease := fstest.MapFS{
 		"00001_create_first.sql": {Data: []byte("-- +goose Up\nCREATE TABLE first (id int);\n-- +goose Down\nDROP TABLE first;\n")},
 	}
-	if err := migrate(t.Context(), db.Owner, firstRelease); err != nil {
+	if _, err := migrate(t.Context(), db.Owner, firstRelease); err != nil {
 		t.Fatal(err)
 	}
 
@@ -163,7 +206,7 @@ func TestMigrateFromSeveralInstancesAtOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	for instance := range instances {
 		wg.Go(func() {
-			errs[instance] = migrate(t.Context(), db.Owner, secondRelease)
+			_, errs[instance] = migrate(t.Context(), db.Owner, secondRelease)
 		})
 	}
 	wg.Wait()
@@ -184,7 +227,7 @@ func TestRoles(t *testing.T) {
 	db := databasetest.Start(t)
 	ctx := t.Context()
 
-	if err := Migrate(ctx, db.Owner); err != nil {
+	if _, err := Migrate(ctx, db.Owner); err != nil {
 		t.Fatal(err)
 	}
 
@@ -293,6 +336,36 @@ func TestRoles(t *testing.T) {
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("privileges = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("security definer functions pin a safe search_path", func(t *testing.T) {
+		// A function that runs with its owner's rights must not find objects through a search_path that a caller
+		// could fill, and pg_temp must come last (PostgreSQL docs, "Writing SECURITY DEFINER Functions Safely").
+		rows, err := db.Owner.Query(ctx, `
+			SELECT p.proname, coalesce(array_to_string(p.proconfig, ';'), '')
+			FROM pg_proc p
+			WHERE p.pronamespace = 'public'::regnamespace AND p.prosecdef`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		type function struct{ name, config string }
+		functions, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (function, error) {
+			var f function
+			err := row.Scan(&f.name, &f.config)
+			return f, err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(functions) == 0 {
+			t.Fatal("found no security definer functions")
+		}
+		for _, f := range functions {
+			if f.config != "search_path=pg_catalog, pg_temp" {
+				t.Errorf("%s() has settings %q, want search_path=pg_catalog, pg_temp", f.name, f.config)
+			}
 		}
 	})
 

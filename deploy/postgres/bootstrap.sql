@@ -6,7 +6,9 @@
 -- APP_DB_WORKER_PASSWORD; the README shows how to keep them off the command line.
 --
 -- Running it again is safe and sets the passwords again. The passwords travel as plain SQL, so a server
--- that logs statements (log_statement = ddl or all) or a failed run can write them to the server log.
+-- that logs statements (log_statement = ddl or all) or a failed run can write them to the server log. With
+-- log_statement = all the server also logs every query's parameters, among them the session token hashes
+-- that requests run as, so treat such a log like the database itself.
 --
 --   app_owner   owns the tables and runs migrations
 --   app_api     serves requests: only the rows and columns each migration grants

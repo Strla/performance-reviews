@@ -110,13 +110,17 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		return err
 	}
 
-	handler := httpserver.New(httpserver.Config{
+	handler, err := httpserver.New(httpserver.Config{
+		AppURL:   appURL,
 		Database: pool,
 		Store:    store,
 		Cookies:  auth.NewCookies(appURL),
 		Frontend: frontend,
 		Logger:   logger,
 	})
+	if err != nil {
+		return err
+	}
 
 	server := &http.Server{
 		Addr:              cfg.ListenAddr,
@@ -179,11 +183,12 @@ func migrate(ctx context.Context, cfg config.Config, logger *slog.Logger) error 
 	}
 	defer pool.Close()
 
-	if err := database.Migrate(ctx, pool); err != nil {
+	applied, err := database.Migrate(ctx, pool)
+	if err != nil {
 		return err
 	}
 
-	logger.Info("database is up to date")
+	logger.Info("database is up to date", "applied", applied)
 	return nil
 }
 
