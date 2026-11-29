@@ -26,14 +26,21 @@ function notify() {
   listeners.forEach((listener) => listener())
 }
 
-// Follows the system setting, and a choice made in another tab.
+// Follows the system setting, and a choice made in another tab (a null key means that tab cleared storage).
 darkScheme.addEventListener('change', () => apply(read()))
 window.addEventListener('storage', (event) => {
-  if (event.key === storageKey) {
+  if (event.key === storageKey || event.key === null) {
     apply(read())
     notify()
   }
 })
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
 
 export function setTheme(theme: Theme) {
   try {
@@ -51,8 +58,5 @@ export function setTheme(theme: Theme) {
 }
 
 export function useTheme(): Theme {
-  return useSyncExternalStore((listener) => {
-    listeners.add(listener)
-    return () => listeners.delete(listener)
-  }, read)
+  return useSyncExternalStore(subscribe, read)
 }

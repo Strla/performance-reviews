@@ -64,12 +64,17 @@ function SetupPage({ token }: { token: string | null }) {
   }
 
   if (statusOf(mutation.error) === 403) {
-    return <AuthLayout title={t('setup.invalidTitle')} description={t('setup.invalidBody')} />
+    return <AuthLayout announce title={t('setup.invalidTitle')} description={t('setup.invalidBody')} />
   }
 
   return (
     <AuthLayout title={t('setup.title')} description={t('setup.description')}>
-      <form noValidate onSubmit={form.handleSubmit((values) => mutation.mutate(values))} className="flex flex-col gap-5">
+      <form
+        noValidate
+        // Enter in a field submits the form even while the button only looks disabled; send once.
+        onSubmit={form.handleSubmit((values) => !mutation.isPending && mutation.mutate(values))}
+        className="flex flex-col gap-5"
+      >
         {fields.map(({ name, type, autoComplete }) => (
           <Controller
             key={name}
@@ -95,7 +100,7 @@ function SetupPage({ token }: { token: string | null }) {
             {errorMessage(t, mutation.error)}
           </p>
         )}
-        <Button type="submit" disabled={mutation.isPending}>
+        <Button type="submit" disabled={mutation.isPending} focusableWhenDisabled>
           {t('setup.submit')}
         </Button>
       </form>

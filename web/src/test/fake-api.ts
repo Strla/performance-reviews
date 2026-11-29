@@ -21,6 +21,8 @@ function problem(status: number, title: string) {
 export function fakeApi() {
   const state = {
     me: null as MeOutput | null,
+    signOutFails: false,
+    meFails: false,
     signInTokens: new Set<string>(),
     setupTokens: new Set<string>(),
     requests: [] as { method: string; path: string; body: unknown }[],
@@ -34,6 +36,7 @@ export function fakeApi() {
 
     switch (`${method} ${path}`) {
       case 'GET /api/me':
+        if (state.meFails) return problem(500, 'Internal Server Error')
         return state.me ? Response.json(state.me) : problem(401, 'Unauthorized')
       case 'POST /api/auth/link': {
         const { token } = body as { token: string }
@@ -48,6 +51,7 @@ export function fakeApi() {
         return new Response(null, { status: 204 })
       }
       case 'POST /api/auth/sign-out':
+        if (state.signOutFails) return problem(500, 'Internal Server Error')
         state.me = null
         return new Response(null, { status: 204 })
       default:

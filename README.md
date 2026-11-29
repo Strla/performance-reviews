@@ -173,7 +173,7 @@ The binary's commands are `migrate` (as `app_owner`), `serve` (as `app_api`, onc
 ## Frontend conventions
 
 - Every string the UI shows, screen-reader text included, comes from `web/src/i18n/locales/en/translation.json`; `t()` checks the keys at compile time.
-- Colours come from theme tokens in `web/src/index.css`, never from palette classes such as `bg-green-600`: shadcn's tokens, plus `success`, `warning`, `danger`, `highlight` and `inactive` for statuses, each with a `-foreground`, `-subtle` and `-subtle-foreground` variant.
+- Colours come from theme tokens in `web/src/index.css`, never from palette classes such as `bg-green-600`: shadcn's tokens, plus `link` for link text and `success`, `warning`, `danger`, `highlight` and `inactive` for statuses, each with a `-foreground`, `-subtle` and `-subtle-foreground` variant. Text pairs meet WCAG's 4.5:1 and focus rings 3:1 in both themes; a few of the preset's values were adjusted for that, marked in the file.
 - `web/src/components/ui` holds shadcn components, copied in and owned; changes to them are marked "Changed from shadcn".
 - `*.test.ts` files test plain functions in Node; `*.test.tsx` files render components and routes in Chromium, in StrictMode. `web/e2e` holds the end-to-end tests.
 

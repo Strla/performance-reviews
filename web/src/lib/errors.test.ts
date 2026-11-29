@@ -9,7 +9,14 @@ const apiError = (status?: number, info?: unknown) => Object.assign(new Error('r
 
 describe('errorMessage', () => {
   it.each([
-    { status: undefined, want: 'errors.unreachable' },
+    { name: 'a network failure', error: new TypeError('Failed to fetch'), want: 'errors.unreachable' },
+    { name: 'an unreadable answer', error: new SyntaxError('Unexpected token <'), want: 'errors.unknown' },
+    { name: 'an answer that breaks the contract', error: new Error('Invalid input'), want: 'errors.unknown' },
+  ])('chooses $want for $name', ({ error, want }) => {
+    expect(errorMessage(t, error)).toBe(want)
+  })
+
+  it.each([
     { status: 400, want: 'errors.badRequest' },
     { status: 401, want: 'errors.unauthorized' },
     { status: 403, want: 'errors.forbidden' },

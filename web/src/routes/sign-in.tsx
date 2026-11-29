@@ -75,7 +75,7 @@ function SignInPage({ token }: { token: string | null }) {
   }
 
   if (statusOf(mutation.error) === 403) {
-    return <AuthLayout title={t('signIn.invalidTitle')} description={t('signIn.invalidBody')} />
+    return <AuthLayout announce title={t('signIn.invalidTitle')} description={t('signIn.invalidBody')} />
   }
 
   return (
@@ -93,7 +93,7 @@ function SignInPage({ token }: { token: string | null }) {
           </p>
         )}
         {/* Only a click signs in: mail systems' link scanners open links but never click. */}
-        <Button onClick={() => mutation.mutate(token)} disabled={mutation.isPending}>
+        <Button onClick={() => mutation.mutate(token)} disabled={mutation.isPending} focusableWhenDisabled>
           {t('signIn.continue')}
         </Button>
       </div>

@@ -26,4 +26,8 @@ describe('SetupForm', () => {
     expect(messages({ ...valid, email: `${'a'.repeat(243)}@example.com` })).toEqual({ email: 'Must be at most 254 characters.' })
     expect(messages({ ...valid, email: 'ana@' })).toEqual({ email: 'Enter an email address such as name@example.com.' })
   })
+
+  it.each(['željko@example.hr', 'ana@čokolada.hr', 'ana@localhost'])('accepts %s, as the server does', (email) => {
+    expect(messages({ ...valid, email })).toEqual({})
+  })
 })

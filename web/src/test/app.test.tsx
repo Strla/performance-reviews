@@ -5,6 +5,7 @@ import { render } from 'vitest-browser-react'
 import { getMe } from '@/api/gen/me/me.ts'
 import { App } from '@/App'
 import { createApp } from '@/create-app'
+import { meQueryKey } from '@/lib/session'
 import { ana, fakeApi } from '@/test/fake-api'
 
 async function renderApp(path: string) {
@@ -100,7 +101,9 @@ describe('signing in with a link', () => {
 
     await screen.getByRole('button', { name: 'Continue' }).click()
 
-    await expect.element(screen.getByRole('heading', { name: "This sign-in link can't be used" })).toBeVisible()
+    const heading = screen.getByRole('heading', { name: "This sign-in link can't be used" })
+    await expect.element(heading).toBeVisible()
+    await expect.element(heading).toHaveFocus()
   })
 })
 
@@ -146,7 +149,9 @@ describe('first-admin setup', () => {
     await screen.getByLabelText('Your work email').fill('ana@example.com')
     await screen.getByRole('button', { name: 'Create organization' }).click()
 
-    await expect.element(screen.getByRole('heading', { name: "This setup link can't be used" })).toBeVisible()
+    const heading = screen.getByRole('heading', { name: "This setup link can't be used" })
+    await expect.element(heading).toBeVisible()
+    await expect.element(heading).toHaveFocus()
   })
 
   it('asks for the link when the page is opened without one', async () => {
@@ -163,7 +168,7 @@ describe('signed in', () => {
     api.state.me = ana
     const { screen, router } = await renderApp('/')
 
-    await screen.getByRole('button', { name: 'Account' }).click()
+    await screen.getByRole('button', { name: /Ana Kovač/ }).click()
     await screen.getByRole('menuitem', { name: 'Sign out' }).click()
 
     await expect.element(screen.getByText(/Ask an administrator for a sign-in link/)).toBeVisible()
@@ -184,12 +189,73 @@ describe('signed in', () => {
     expect(router.state.location.search).toEqual({ redirect: '/' })
   })
 
+  it('says so, and keeps the person signed in, when signing out fails', async () => {
+    const api = fakeApi()
+    api.state.me = ana
+    api.state.signOutFails = true
+    const { screen, router } = await renderApp('/')
+
+    await screen.getByRole('button', { name: /Ana Kovač/ }).click()
+    await screen.getByRole('menuitem', { name: 'Sign out' }).click()
+
+    await expect.element(screen.getByRole('alert')).toHaveTextContent('Signing out failed, so you are still signed in. Try again.')
+    expect(router.state.location.pathname).toBe('/')
+  })
+
+  it('names the account button after the person, as it reads on screen', async () => {
+    const api = fakeApi()
+    api.state.me = ana
+
+    const { screen } = await renderApp('/')
+
+    await expect.element(screen.getByRole('button', { name: 'Ana Kovač ana@example.com' })).toBeVisible()
+  })
+
+  it('goes to sign-in when checking who is signed in finds the session ended', async () => {
+    const api = fakeApi()
+    api.state.me = ana
+    const { screen, router, queryClient } = await renderApp('/')
+    await expect.element(screen.getByRole('heading', { name: 'Welcome, Ana Kovač' })).toBeVisible()
+
+    // As when the tab regains focus after another device signed this person in again, which ended this session.
+    api.state.me = null
+    await queryClient.refetchQueries({ queryKey: meQueryKey })
+
+    await expect.element(screen.getByText(/Ask an administrator for a sign-in link/)).toBeVisible()
+    expect(router.state.location.search).toEqual({ redirect: '/' })
+  })
+
+  it('shows the new person and forgets the old one when another tab signs in as someone else', async () => {
+    const api = fakeApi()
+    api.state.me = ana
+    const { screen, queryClient } = await renderApp('/')
+    await expect.element(screen.getByRole('heading', { name: 'Welcome, Ana Kovač' })).toBeVisible()
+    queryClient.setQueryData(['/api/goals'], ["Ana's goals"])
+
+    api.state.me = { ...ana, id: '0193b0c4-8a9e-7c3e-9a51-6f2d1c0b9e12', name: 'Bo Babić' }
+    await queryClient.refetchQueries({ queryKey: meQueryKey })
+
+    await expect.element(screen.getByRole('heading', { name: 'Welcome, Bo Babić' })).toBeVisible()
+    expect(queryClient.getQueryData(['/api/goals'])).toBeUndefined()
+  })
+
+  it('does nothing about a 401 when nobody is signed in', async () => {
+    fakeApi()
+    const { screen, router, queryClient } = await renderApp('/sign-in')
+    await expect.element(screen.getByText(/Ask an administrator for a sign-in link/)).toBeVisible()
+    const invalidate = vi.spyOn(router, 'invalidate')
+
+    await expect(queryClient.query({ queryKey: ['probe'], queryFn: () => getMe(), retry: false })).rejects.toMatchObject({ status: 401 })
+
+    expect(invalidate).not.toHaveBeenCalled()
+  })
+
   it('switches the theme from the account menu', async () => {
     const api = fakeApi()
     api.state.me = ana
     const { screen } = await renderApp('/')
 
-    await screen.getByRole('button', { name: 'Account' }).click()
+    await screen.getByRole('button', { name: /Ana Kovač/ }).click()
     await screen.getByRole('menuitemradio', { name: 'Dark' }).click()
     expect(document.documentElement.classList.contains('dark')).toBe(true)
     expect(localStorage.getItem('theme')).toBe('dark')
@@ -207,12 +273,15 @@ describe('signed in', () => {
     await page.viewport(390, 844)
     const { screen } = await renderApp('/')
     await expect.element(screen.getByRole('heading', { name: 'Welcome, Ana Kovač' })).toBeVisible()
-    await expect.element(screen.getByRole('button', { name: 'Account' })).not.toBeInTheDocument()
+    await expect.element(screen.getByRole('button', { name: /Ana Kovač/ })).not.toBeInTheDocument()
 
     await screen.getByRole('button', { name: 'Show or hide the sidebar' }).click()
 
     await expect.element(screen.getByRole('dialog', { name: 'Navigation' })).toBeVisible()
-    await expect.element(screen.getByRole('button', { name: 'Account' })).toBeVisible()
+    await expect.element(screen.getByRole('button', { name: /Ana Kovač/ })).toBeVisible()
+
+    await screen.getByRole('link', { name: 'Home' }).click()
+    await expect.element(screen.getByRole('dialog', { name: 'Navigation' })).not.toBeInTheDocument()
   })
 
   it('shows a page that does not exist as not found', async () => {
@@ -220,6 +289,31 @@ describe('signed in', () => {
     api.state.me = ana
     const { screen } = await renderApp('/no/such/page')
 
-    await expect.element(screen.getByRole('heading', { name: 'Page not found' })).toBeVisible()
+    await expect.element(screen.getByRole('main').getByRole('heading', { name: 'Page not found' })).toBeVisible()
+    await expect.poll(() => document.title).toBe('Page not found · Performance Reviews')
+  })
+
+  it('shows an error page when the server fails, and recovers when asked to try again', async () => {
+    const api = fakeApi()
+    api.state.me = ana
+    api.state.meFails = true
+    const { screen } = await renderApp('/')
+
+    // The query client retries a 500 twice, about three seconds in all.
+    await expect
+      .element(screen.getByText('Something went wrong on the server. Try again later.'), { timeout: 8000 })
+      .toBeVisible()
+    api.state.meFails = false
+    await screen.getByRole('button', { name: 'Try again' }).click()
+
+    await expect.element(screen.getByRole('heading', { name: 'Welcome, Ana Kovač' })).toBeVisible()
+  })
+
+  it('ignores a redirect parameter that is not text', async () => {
+    fakeApi()
+    const { screen, router } = await renderApp('/sign-in?redirect=42')
+
+    await expect.element(screen.getByText(/Ask an administrator for a sign-in link/)).toBeVisible()
+    expect(router.state.location.search).toEqual({})
   })
 })
