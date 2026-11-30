@@ -1,10 +1,12 @@
 import type { Page } from '@playwright/test'
-import { adminLink, expect, test } from './fixtures.ts'
+import { addVirtualAuthenticator, adminLink, expect, test } from './fixtures.ts'
 
 // The tests run in order: the first sets up the organization, which needs a database where setup has not
 // happened yet (`make e2e` starts one, and so does CI), and the second signs in as its admin.
 
 test('the first admin sets up, signs out and signs back in with a sign-in link', async ({ page }) => {
+  await addVirtualAuthenticator(page)
+
   await test.step('set up the organization with the setup link', async () => {
     await page.goto(adminLink('setup-link'))
     await expect(page).toHaveURL(/\/setup$/)
@@ -14,7 +16,7 @@ test('the first admin sets up, signs out and signs back in with a sign-in link',
     await page.getByLabel('Your work email').fill('ana@example.com')
     await page.getByRole('button', { name: 'Create organization' }).click()
 
-    // Chromium can always make a passkey, with a phone if nothing else; the second test creates one.
+    // The browser can make a passkey, so the app suggests one; the second test creates it.
     await expect(page.getByRole('heading', { name: 'Create a passkey' })).toBeVisible()
     await page.getByRole('button', { name: 'Not now' }).click()
 
@@ -50,20 +52,7 @@ test('the first admin sets up, signs out and signs back in with a sign-in link',
 })
 
 test('the admin creates a passkey after a sign-in link, signs in with it, and deletes it', async ({ page, browserProblems }) => {
-  // Chromium's virtual authenticator: a platform authenticator with user verification that answers at once.
-  const cdp = await page.context().newCDPSession(page)
-  await cdp.send('WebAuthn.enable', { enableUI: false })
-  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: {
-      protocol: 'ctap2',
-      ctap2Version: 'ctap2_1',
-      transport: 'internal',
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  })
+  const authenticator = await addVirtualAuthenticator(page)
 
   await test.step('sign in with a link and create a passkey', async () => {
     await page.goto(adminLink('login-link', 'ana@example.com'))
@@ -73,8 +62,7 @@ test('the admin creates a passkey after a sign-in link, signs in with it, and de
     await page.getByRole('button', { name: 'Create a passkey' }).click()
 
     await expect(page.getByRole('heading', { name: 'Your passkey is ready' })).toBeVisible()
-    const { credentials } = await cdp.send('WebAuthn.getCredentials', { authenticatorId })
-    expect(credentials).toEqual([expect.objectContaining({ isResidentCredential: true, rpId: 'localhost' })])
+    expect(await authenticator.credentials()).toEqual([expect.objectContaining({ isResidentCredential: true, rpId: 'localhost' })])
 
     await page.getByRole('button', { name: 'Continue' }).click()
     await expect(page.getByRole('heading', { name: 'Welcome, Ana Kovač' })).toBeVisible()
