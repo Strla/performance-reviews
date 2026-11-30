@@ -231,9 +231,21 @@ func TestRoles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Run("the request role passes the startup check", func(t *testing.T) {
+	t.Run("the request and auth roles pass their startup checks", func(t *testing.T) {
 		if err := CheckRequestRole(ctx, db.API); err != nil {
-			t.Fatal(err)
+			t.Error(err)
+		}
+		if err := CheckAuthRole(ctx, db.Auth); err != nil {
+			t.Error(err)
+		}
+	})
+
+	t.Run("each role passes only its own startup check", func(t *testing.T) {
+		if err := CheckRequestRole(ctx, db.Auth); err == nil || !strings.Contains(err.Error(), "DATABASE_URL must use the app_api role") {
+			t.Errorf("app_auth as the request role: err = %v", err)
+		}
+		if err := CheckAuthRole(ctx, db.API); err == nil || !strings.Contains(err.Error(), "DATABASE_AUTH_URL must use the app_auth role") {
+			t.Errorf("app_api as the auth role: err = %v", err)
 		}
 	})
 
@@ -284,7 +296,7 @@ func TestRoles(t *testing.T) {
 	})
 
 	t.Run("no role but the owner can change the schema", func(t *testing.T) {
-		for name, pool := range map[string]*pgxpool.Pool{"app_api": db.API, "app_worker": db.Worker} {
+		for name, pool := range map[string]*pgxpool.Pool{"app_api": db.API, "app_auth": db.Auth, "app_worker": db.Worker} {
 			_, err := pool.Exec(ctx, "CREATE TABLE intruder (id int)")
 			if err == nil || !strings.Contains(err.Error(), "permission denied") {
 				t.Errorf("%s CREATE TABLE: err = %v, want permission denied", name, err)
@@ -322,6 +334,8 @@ func TestRoles(t *testing.T) {
 		slices.Sort(got)
 
 		want := []string{
+			"begin_passkey_registration() app_api EXECUTE",
+			"begin_passkey_sign_in() app_auth EXECUTE",
 			"complete_setup() app_api EXECUTE",
 			"consume_login_link() app_api EXECUTE",
 			"create_setup_link() app_api EXECUTE",
@@ -331,7 +345,17 @@ func TestRoles(t *testing.T) {
 			"end_session() app_api EXECUTE",
 			"goose_db_version app_api SELECT",
 			"organizations app_api SELECT",
+			"passkey_sign_in_keys app_auth SELECT",
+			"passkey_users app_api INSERT",
+			"passkey_users app_api SELECT",
+			"passkeys app_api DELETE",
+			"passkeys app_api INSERT",
+			"passkeys app_api SELECT",
+			"passkeys.name app_api UPDATE",
 			"people app_api SELECT",
+			"start_passkey_session() app_auth EXECUTE",
+			"take_passkey_registration() app_api EXECUTE",
+			"take_passkey_sign_in() app_auth EXECUTE",
 			"touch_session() app_api EXECUTE",
 		}
 		if !slices.Equal(got, want) {
@@ -403,7 +427,7 @@ func TestRoles(t *testing.T) {
 		}
 
 		// Fresh pools, so the roles log in with their passwords again.
-		for _, role := range []string{"app_owner", "app_api", "app_worker"} {
+		for _, role := range []string{"app_owner", "app_api", "app_auth", "app_worker"} {
 			if err := databasetest.Open(t, db.RoleURL(t, role)).Ping(ctx); err != nil {
 				t.Errorf("%s cannot log in after the second run: %v", role, err)
 			}

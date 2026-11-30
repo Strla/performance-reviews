@@ -19,6 +19,7 @@ const Image = "postgres:19-alpine"
 var rolePasswords = map[string]string{
 	"app_owner":  "owner-password",
 	"app_api":    "api-password",
+	"app_auth":   "auth-password",
 	"app_worker": "worker-password",
 }
 
@@ -30,6 +31,7 @@ type Database struct {
 	Superuser    *pgxpool.Pool
 	Owner        *pgxpool.Pool
 	API          *pgxpool.Pool
+	Auth         *pgxpool.Pool
 	Worker       *pgxpool.Pool
 }
 
@@ -52,6 +54,7 @@ func Start(t *testing.T) *Database {
 		testcontainers.WithEnv(map[string]string{
 			"APP_DB_OWNER_PASSWORD":  rolePasswords["app_owner"],
 			"APP_DB_API_PASSWORD":    rolePasswords["app_api"],
+			"APP_DB_AUTH_PASSWORD":   rolePasswords["app_auth"],
 			"APP_DB_WORKER_PASSWORD": rolePasswords["app_worker"],
 		}),
 		postgres.BasicWaitStrategies(),
@@ -70,12 +73,13 @@ func Start(t *testing.T) *Database {
 	database.Superuser = Open(t, superuserURL)
 	database.Owner = Open(t, database.RoleURL(t, "app_owner"))
 	database.API = Open(t, database.RoleURL(t, "app_api"))
+	database.Auth = Open(t, database.RoleURL(t, "app_auth"))
 	database.Worker = Open(t, database.RoleURL(t, "app_worker"))
 
 	return database
 }
 
-// RoleURL returns the URL that connects as role, one of app_owner, app_api and app_worker.
+// RoleURL returns the URL that connects as role, one of app_owner, app_api, app_auth and app_worker.
 func (d *Database) RoleURL(t *testing.T, role string) string {
 	t.Helper()
 

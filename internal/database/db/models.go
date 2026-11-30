@@ -25,6 +25,55 @@ type Organization struct {
 	CreatedAt time.Time
 }
 
+type Passkey struct {
+	ID                        uuid.UUID
+	PersonID                  uuid.UUID
+	Name                      string
+	RpID                      string
+	CredentialID              []byte
+	PublicKey                 []byte
+	Aaguid                    uuid.UUID
+	SignCount                 int64
+	CloneWarning              bool
+	Flags                     int16
+	Synced                    bool
+	Transports                []string
+	Attachment                string
+	AttestationType           string
+	AttestationFormat         string
+	AttestationObject         []byte
+	AttestationClientDataJson []byte
+	CreatedAt                 time.Time
+	LastUsedAt                *time.Time
+}
+
+type PasskeyCeremony struct {
+	TokenHash   []byte
+	PersonID    *uuid.UUID
+	SessionData []byte
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
+}
+
+type PasskeySignInKey struct {
+	CredentialID      []byte
+	PublicKey         []byte
+	Aaguid            uuid.UUID
+	SignCount         int64
+	CloneWarning      bool
+	Flags             int16
+	Transports        []string
+	Attachment        string
+	AttestationType   string
+	AttestationFormat string
+	UserHandle        []byte
+}
+
+type PasskeyUser struct {
+	PersonID   uuid.UUID
+	UserHandle []byte
+}
+
 type Person struct {
 	ID             uuid.UUID
 	OrganizationID uuid.UUID

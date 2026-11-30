@@ -29,8 +29,10 @@ import (
 const usage = `Usage: performance-reviews <command>
 
 Commands:
-  serve                     serve the app at APP_URL as the app_api role (DATABASE_URL); migrations must
-                            have run. While there is no organization, it logs a link that sets one up.
+  serve                     serve the app at APP_URL as the app_api role (DATABASE_URL), and start the
+                            sessions of passkey sign-ins as the app_auth role (DATABASE_AUTH_URL);
+                            migrations must have run. While there is no organization, it logs a link
+                            that sets one up.
   migrate                   run database migrations as the app_owner role (DATABASE_OWNER_URL) and exit
   admin setup-link          print a link that sets up the organization and its first admin
   admin login-link <email>  print a link that signs a person in and signs them out everywhere else,
@@ -100,6 +102,20 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		return err
 	}
 
+	if cfg.DatabaseAuthURL == "" {
+		return errors.New("DATABASE_AUTH_URL is not set")
+	}
+
+	authPool, err := database.OpenAuthPool(ctx, cfg.DatabaseAuthURL)
+	if err != nil {
+		return err
+	}
+	defer authPool.Close()
+
+	if err := database.CheckAuthRole(ctx, authPool); err != nil {
+		return err
+	}
+
 	store := database.NewStore(pool)
 	if err := logSetupLink(ctx, store, appURL, logger); err != nil {
 		return err
@@ -114,6 +130,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		AppURL:   appURL,
 		Database: pool,
 		Store:    store,
+		Auth:     db.New(authPool),
 		Cookies:  auth.NewCookies(appURL),
 		Frontend: frontend,
 		Logger:   logger,
