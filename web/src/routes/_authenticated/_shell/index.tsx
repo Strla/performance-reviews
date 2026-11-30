@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { meQueryOptions } from '@/lib/session'
 import { pageTitle } from '@/lib/title'
 
-export const Route = createFileRoute('/_authenticated/')({
+export const Route = createFileRoute('/_authenticated/_shell/')({
   head: pageTitle('home.title'),
   component: Home,
 })

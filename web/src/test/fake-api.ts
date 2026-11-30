@@ -1,5 +1,5 @@
 import { vi } from 'vitest'
-import type { MeOutput } from '@/api/gen/model'
+import type { MeOutput, PasskeyOutput } from '@/api/gen/model'
 
 export const ana: MeOutput = {
   id: '0193b0c4-8a9e-7c3e-9a51-6f2d1c0b9e11',
@@ -16,8 +16,15 @@ function problem(status: number, title: string) {
   })
 }
 
-// A stand-in for the server's auth endpoints, installed as `fetch`. Its state is what the server would
-// remember: who the session cookie belongs to and which link tokens still work.
+const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+const randomId = (length: number) => base64url(crypto.getRandomValues(new Uint8Array(length)))
+
+// A passkey the fake server knows: what the list shows, and the credential ID it was registered with.
+export type FakePasskey = PasskeyOutput & { credentialId: string }
+
+// A stand-in for the server's auth and passkey endpoints, installed as `fetch`. Its state is what the server
+// would remember: who the session cookie belongs to, which link tokens still work, and Ana's passkeys. It
+// checks no WebAuthn signature: the browser's virtual authenticator answers the options it sends.
 export function fakeApi() {
   const state = {
     me: null as MeOutput | null,
@@ -25,7 +32,15 @@ export function fakeApi() {
     meFails: false,
     signInTokens: new Set<string>(),
     setupTokens: new Set<string>(),
+    passkeys: [] as FakePasskey[],
+    passkeySignInBusy: false,
+    userHandle: randomId(32),
     requests: [] as { method: string; path: string; body: unknown }[],
+  }
+
+  const passkey = (passkey: FakePasskey): PasskeyOutput => {
+    const { credentialId: _, ...shown } = passkey
+    return shown
   }
 
   const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
@@ -34,7 +49,52 @@ export function fakeApi() {
     const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
     state.requests.push({ method, path, body })
 
+    const passkeyId = /^\/api\/me\/passkeys\/([0-9a-f-]{36})$/.exec(path)?.[1]
+    if (passkeyId) {
+      if (!state.me) return problem(401, 'Unauthorized')
+      const found = state.passkeys.find(({ id }) => id === passkeyId)
+      if (!found) return problem(404, 'Not Found')
+      if (method === 'PATCH') {
+        found.name = (body as { name: string }).name.trim()
+        return Response.json(passkey(found))
+      }
+      if (method === 'DELETE') {
+        state.passkeys = state.passkeys.filter(({ id }) => id !== passkeyId)
+        return new Response(null, { status: 204 })
+      }
+    }
+
     switch (`${method} ${path}`) {
+      case 'POST /api/auth/passkey/options':
+        if (state.passkeySignInBusy) return problem(503, 'Service Unavailable')
+        return Response.json({ publicKey: { challenge: randomId(32), rpId: location.hostname, userVerification: 'required', timeout: 60_000 } })
+      case 'POST /api/auth/passkey': {
+        const { id } = body as { id: string }
+        if (!state.passkeys.some(({ credentialId }) => credentialId === id)) return problem(403, 'Forbidden')
+        state.me = ana
+        return new Response(null, { status: 204 })
+      }
+      case 'GET /api/me/passkeys':
+        if (!state.me) return problem(401, 'Unauthorized')
+        return Response.json(state.passkeys.map(passkey))
+      case 'POST /api/me/passkeys/options':
+        if (!state.me) return problem(401, 'Unauthorized')
+        if (state.passkeys.length >= 20) return problem(409, 'Conflict')
+        return Response.json({ publicKey: registrationOptions(state.me, state.userHandle, state.passkeys) })
+      case 'POST /api/me/passkeys': {
+        if (!state.me) return problem(401, 'Unauthorized')
+        const { name, credential } = body as { name?: string; credential: { id: string } }
+        if (state.passkeys.some(({ credentialId }) => credentialId === credential.id)) return problem(409, 'Conflict')
+        const added: FakePasskey = {
+          id: crypto.randomUUID(),
+          name: name ?? 'Passkey',
+          synced: false,
+          createdAt: new Date().toISOString(),
+          credentialId: credential.id,
+        }
+        state.passkeys.push(added)
+        return Response.json(passkey(added), { status: 201 })
+      }
       case 'GET /api/me':
         if (state.meFails) return problem(500, 'Internal Server Error')
         return state.me ? Response.json(state.me) : problem(401, 'Unauthorized')
@@ -65,4 +125,21 @@ export function fakeApi() {
     state.requests.filter((request) => request.method === method && request.path === path)
 
   return { state, requestsTo }
+}
+
+// The options the server sends to create a passkey, as WebAuthn Level 3's JSON.
+export function registrationOptions(me: MeOutput, userHandle: string, existing: FakePasskey[]): PublicKeyCredentialCreationOptionsJSON {
+  return {
+    challenge: randomId(32),
+    rp: { id: location.hostname, name: 'Performance Reviews' },
+    user: { id: userHandle, name: me.email, displayName: me.name },
+    pubKeyCredParams: [
+      { type: 'public-key', alg: -7 },
+      { type: 'public-key', alg: -257 },
+    ],
+    authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+    excludeCredentials: existing.map(({ credentialId }) => ({ type: 'public-key', id: credentialId })),
+    attestation: 'none',
+    timeout: 60_000,
+  }
 }

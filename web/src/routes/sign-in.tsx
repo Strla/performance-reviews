@@ -1,13 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
+import { KeyRoundIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
 import { signInWithLink } from '@/api/gen/auth/auth.ts'
+import { signInWithPasskey, startPasskeySignIn } from '@/api/gen/passkeys/passkeys.ts'
 import { AuthLayout } from '@/components/auth-layout'
 import { Button } from '@/components/ui/button'
+import { afterLinkSignIn } from '@/lib/after-sign-in'
 import { errorMessage, statusOf } from '@/lib/errors'
 import { useLinkToken } from '@/lib/link-token'
+import { cancelPasskeyRequest, getPasskey, passkeyErrorMessage, passkeysSupported } from '@/lib/passkeys'
 import { safeRedirect } from '@/lib/redirect'
 import { meQueryOptions, refreshSession } from '@/lib/session'
 import { pageTitle } from '@/lib/title'
@@ -63,7 +67,7 @@ function SignInPage({ token }: { token: string | null }) {
       // The answer only sets the session cookie; ask the server who is signed in now.
       const signedIn = await refreshSession(queryClient)
       if (signedIn) {
-        router.history.replace(target ?? '/')
+        router.history.replace(await afterLinkSignIn(queryClient, target ?? '/'))
       } else {
         setSessionNotKept(true)
       }
@@ -71,7 +75,11 @@ function SignInPage({ token }: { token: string | null }) {
   })
 
   if (!token) {
-    return <AuthLayout title={t('signIn.title')} description={t('signIn.noLinkBody')} />
+    return passkeysSupported() ? (
+      <PasskeySignIn />
+    ) : (
+      <AuthLayout title={t('signIn.title')} description={t('signIn.noLinkBody')} />
+    )
   }
 
   if (statusOf(mutation.error) === 403) {
@@ -96,6 +104,57 @@ function SignInPage({ token }: { token: string | null }) {
         <Button onClick={() => mutation.mutate(token)} disabled={mutation.isPending} focusableWhenDisabled>
           {t('signIn.continue')}
         </Button>
+      </div>
+    </AuthLayout>
+  )
+}
+
+// Signing in with a passkey: the browser lets the person pick one of theirs for this app, on this device, a
+// phone nearby or a security key, so no email address is needed.
+function PasskeySignIn() {
+  const { t } = useTranslation()
+  const { redirect: target } = Route.useSearch()
+  const queryClient = useQueryClient()
+  const router = useRouter()
+  const [sessionNotKept, setSessionNotKept] = useState(false)
+  const mutation = useMutation({
+    mutationFn: async () => {
+      const options = await startPasskeySignIn()
+      await signInWithPasskey(await getPasskey(options))
+    },
+    onSuccess: async () => {
+      const signedIn = await refreshSession(queryClient)
+      if (signedIn) {
+        router.history.replace(target ?? '/')
+      } else {
+        setSessionNotKept(true)
+      }
+    },
+  })
+
+  // Leaving the page cancels a passkey request the browser is still showing.
+  useEffect(() => cancelPasskeyRequest, [])
+
+  const problem = mutation.isError ? passkeyErrorMessage(t, mutation.error, 'signIn') : null
+
+  return (
+    <AuthLayout title={t('signIn.title')} description={t('signIn.passkeyBody')}>
+      <div className="flex flex-col gap-4">
+        {sessionNotKept && (
+          <p role="alert" className="text-sm text-destructive">
+            {t('signIn.sessionNotKept')}
+          </p>
+        )}
+        {problem && (
+          <p role="alert" className="text-sm text-destructive">
+            {problem}
+          </p>
+        )}
+        <Button onClick={() => mutation.mutate()} disabled={mutation.isPending} focusableWhenDisabled>
+          <KeyRoundIcon aria-hidden />
+          {t('signIn.passkey')}
+        </Button>
+        <p className="text-sm text-muted-foreground">{t('signIn.noPasskey')}</p>
       </div>
     </AuthLayout>
   )

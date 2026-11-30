@@ -90,7 +90,7 @@ function AppSidebar() {
       <SidebarFooter>
         <SidebarMenu>
           <SidebarMenuItem>
-            <UserMenu trigger={<SidebarMenuButton size="lg" />} />
+            <UserMenu trigger={<SidebarMenuButton size="lg" />} onNavigate={closeSheet} />
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>

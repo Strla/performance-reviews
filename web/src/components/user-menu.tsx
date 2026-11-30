@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
-import { ChevronsUpDownIcon, LogOutIcon, MonitorIcon, MoonIcon, SunIcon } from 'lucide-react'
+import { Link, useNavigate } from '@tanstack/react-router'
+import { ChevronsUpDownIcon, LogOutIcon, MonitorIcon, MoonIcon, ShieldIcon, SunIcon } from 'lucide-react'
 import type { ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { signOut } from '@/api/gen/auth/auth.ts'
@@ -20,8 +20,9 @@ import { initials } from '@/lib/initials'
 import { forgetSession, meQueryOptions } from '@/lib/session'
 import { setTheme, useTheme, type Theme } from '@/lib/theme'
 
-// The signed-in person's menu: who they are, the theme and signing out. `trigger` is the element that opens it.
-export function UserMenu({ trigger }: { trigger: ReactElement }) {
+// The signed-in person's menu: who they are, their security settings, the theme and signing out. `trigger` is
+// the element that opens it; `onNavigate` runs when a link in it is followed.
+export function UserMenu({ trigger, onNavigate }: { trigger: ReactElement; onNavigate?: () => void }) {
   const { t } = useTranslation()
   const { data: me } = useQuery(meQueryOptions)
   const theme = useTheme()
@@ -68,6 +69,11 @@ export function UserMenu({ trigger }: { trigger: ReactElement }) {
             </span>
           </DropdownMenuLabel>
         </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem render={<Link to="/settings/security" onClick={onNavigate} />}>
+          <ShieldIcon />
+          {t('account.security')}
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
           <DropdownMenuLabel>{t('theme.label')}</DropdownMenuLabel>
