@@ -23,7 +23,8 @@
       "member": "Member"
     },
     "signOut": "Sign out",
-    "signOutFailed": "Signing out failed, so you are still signed in. Try again."
+    "signOutFailed": "Signing out failed, so you are still signed in. Try again.",
+    "security": "Security"
   },
   "theme": {
     "label": "Theme",
@@ -53,7 +54,10 @@
     "noLinkBody": "Ask an administrator for a sign-in link. Links work once and expire after 15 minutes.",
     "invalidTitle": "This sign-in link can't be used",
     "invalidBody": "Sign-in links work once and expire after 15 minutes. Ask an administrator for a new link.",
-    "sessionNotKept": "You were signed in, but this browser did not keep the session. Allow cookies for this site and try again."
+    "sessionNotKept": "You were signed in, but this browser did not keep the session. Allow cookies for this site and try again.",
+    "passkey": "Sign in with a passkey",
+    "passkeyBody": "Use a passkey saved on this device, on your phone or on a security key.",
+    "noPasskey": "No passkey yet? Ask an administrator for a sign-in link. Links work once and expire after 15 minutes."
   },
   "home": {
     "title": "Home",
@@ -82,5 +86,66 @@
     "tooLong": "Must be at most {{maximum}} characters.",
     "email": "Enter an email address such as name@example.com.",
     "invalid": "This value is not valid."
+  },
+  "passkeys": {
+    "defaultName": "{{browser}} on {{system}}",
+    "fallbackName": "Passkey",
+    "errors": {
+      "signInNotFinished": "Signing in with a passkey didn't finish. Try again, or ask an administrator for a sign-in link.",
+      "addNotFinished": "Creating the passkey didn't finish. Try again.",
+      "alreadyOnDevice": "This device or passkey manager already has a passkey for your account.",
+      "wrongAddress": "Passkeys don't work at this address. Open the app at its usual address.",
+      "notSupported": "This browser can't use passkeys.",
+      "signInRefused": "This passkey couldn't sign you in: it may have been deleted, or signing in took too long. Try again, or ask an administrator for a sign-in link.",
+      "addRefused": "The passkey couldn't be added: it may have taken too long. Try again.",
+      "tooMany": "You have {{count}} passkeys, the most allowed. Delete one to add another.",
+      "alreadyRegistered": "This passkey is already registered.",
+      "busy": "Too many people are signing in with passkeys right now. Try again in a minute."
+    },
+    "prompt": {
+      "pageTitle": "Create a passkey",
+      "title": "Create a passkey",
+      "body": "Next time, sign in with your fingerprint, face or screen lock instead of waiting for a sign-in link.",
+      "create": "Create a passkey",
+      "notNow": "Not now",
+      "readyTitle": "Your passkey is ready",
+      "readyBody": "Next time, choose \"Sign in with a passkey\". You can rename or delete it on the Security page.",
+      "continue": "Continue"
+    },
+    "security": {
+      "title": "Security",
+      "passkeysTitle": "Passkeys",
+      "passkeysBody": "Sign in with your fingerprint, face, screen lock or a security key instead of a sign-in link.",
+      "add": "Add a passkey",
+      "unsupported": "This browser can't create passkeys. Use a recent version of Chrome, Edge, Firefox or Safari.",
+      "emptyTitle": "No passkeys yet",
+      "emptyBody": "Without a passkey, you need a sign-in link from an administrator to sign in.",
+      "synced": "Synced",
+      "deviceOnly": "This device only",
+      "created": "Created {{date, datetime(dateStyle: medium)}}",
+      "lastUsedRecently": "Last used {{days, relativetime(range: day; numeric: auto)}}",
+      "lastUsedOn": "Last used {{date, datetime(dateStyle: medium)}}",
+      "neverUsed": "Not used yet",
+      "actions": "Actions for {{name}}",
+      "rename": "Rename",
+      "delete": "Delete",
+      "added": "Added “{{name}}”.",
+      "renamed": "Renamed the passkey to “{{name}}”.",
+      "deleted": "Deleted “{{name}}”."
+    },
+    "rename": {
+      "title": "Rename passkey",
+      "description": "Choose a name that tells you where this passkey is, such as its device or passkey manager.",
+      "label": "Name",
+      "save": "Save",
+      "cancel": "Cancel"
+    },
+    "delete": {
+      "title": "Delete “{{name}}”?",
+      "body": "You won't be able to sign in with this passkey any more. Your passkey manager keeps it until you remove it there.",
+      "lastWarning": "This is your only passkey. Without it, you'll need a sign-in link from an administrator to sign in.",
+      "confirm": "Delete passkey",
+      "cancel": "Cancel"
+    }
   }
 }

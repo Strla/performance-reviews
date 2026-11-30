@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
@@ -10,6 +10,7 @@ import { AuthLayout } from '@/components/auth-layout'
 import { FormDescription, FormError, FormField, FormLabel } from '@/components/form-field'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { afterLinkSignIn } from '@/lib/after-sign-in'
 import { errorMessage, statusOf } from '@/lib/errors'
 import { useLinkToken } from '@/lib/link-token'
 import { meQueryOptions, refreshSession } from '@/lib/session'
@@ -40,7 +41,7 @@ export const Route = createFileRoute('/setup')({
 function SetupPage({ token }: { token: string | null }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const navigate = useNavigate()
+  const router = useRouter()
   const [sessionNotKept, setSessionNotKept] = useState(false)
   const form = useForm({
     resolver: zodResolver(SetupForm),
@@ -52,7 +53,7 @@ function SetupPage({ token }: { token: string | null }) {
       // The answer only sets the session cookie; ask the server who is signed in now.
       const me = await refreshSession(queryClient)
       if (me) {
-        await navigate({ to: '/', replace: true })
+        router.history.replace(await afterLinkSignIn(queryClient, '/'))
       } else {
         setSessionNotKept(true)
       }

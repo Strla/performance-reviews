@@ -12,7 +12,10 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as SignInRouteImport } from './routes/sign-in'
-import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
+import { Route as AuthenticatedShellRouteImport } from './routes/_authenticated/_shell'
+import { Route as AuthenticatedCreatePasskeyRouteImport } from './routes/_authenticated/create-passkey'
+import { Route as AuthenticatedShellIndexRouteImport } from './routes/_authenticated/_shell/index'
+import { Route as AuthenticatedShellSettingsSecurityRouteImport } from './routes/_authenticated/_shell/settings/security'
 
 const AuthenticatedRoute = AuthenticatedRouteImport.update({
   id: '/_authenticated',
@@ -28,36 +31,67 @@ const SignInRoute = SignInRouteImport.update({
   path: '/sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AuthenticatedIndexRoute = AuthenticatedIndexRouteImport.update({
-  id: '/',
-  path: '/',
+const AuthenticatedShellRoute = AuthenticatedShellRouteImport.update({
+  id: '/_shell',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedCreatePasskeyRoute =
+  AuthenticatedCreatePasskeyRouteImport.update({
+    id: '/create-passkey',
+    path: '/create-passkey',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedShellIndexRoute = AuthenticatedShellIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthenticatedShellRoute,
+} as any)
+const AuthenticatedShellSettingsSecurityRoute =
+  AuthenticatedShellSettingsSecurityRouteImport.update({
+    id: '/settings/security',
+    path: '/settings/security',
+    getParentRoute: () => AuthenticatedShellRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof AuthenticatedIndexRoute
+  '/': typeof AuthenticatedShellIndexRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
+  '/create-passkey': typeof AuthenticatedCreatePasskeyRoute
+  '/settings/security': typeof AuthenticatedShellSettingsSecurityRoute
 }
 export interface FileRoutesByTo {
+  '/': typeof AuthenticatedShellIndexRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
-  '/': typeof AuthenticatedIndexRoute
+  '/create-passkey': typeof AuthenticatedCreatePasskeyRoute
+  '/settings/security': typeof AuthenticatedShellSettingsSecurityRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_authenticated': typeof AuthenticatedRouteWithChildren
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
-  '/_authenticated/': typeof AuthenticatedIndexRoute
+  '/_authenticated/_shell': typeof AuthenticatedShellRouteWithChildren
+  '/_authenticated/create-passkey': typeof AuthenticatedCreatePasskeyRoute
+  '/_authenticated/_shell/': typeof AuthenticatedShellIndexRoute
+  '/_authenticated/_shell/settings/security': typeof AuthenticatedShellSettingsSecurityRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/setup' | '/sign-in'
+  fullPaths:
+    '/' | '/setup' | '/sign-in' | '/create-passkey' | '/settings/security'
   fileRoutesByTo: FileRoutesByTo
-  to: '/setup' | '/sign-in' | '/'
+  to: '/' | '/setup' | '/sign-in' | '/create-passkey' | '/settings/security'
   id:
-    '__root__' | '/_authenticated' | '/setup' | '/sign-in' | '/_authenticated/'
+    | '__root__'
+    | '/_authenticated'
+    | '/setup'
+    | '/sign-in'
+    | '/_authenticated/_shell'
+    | '/_authenticated/create-passkey'
+    | '/_authenticated/_shell/'
+    | '/_authenticated/_shell/settings/security'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -89,22 +123,59 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignInRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_authenticated/': {
-      id: '/_authenticated/'
+    '/_authenticated/_shell': {
+      id: '/_authenticated/_shell'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof AuthenticatedShellRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/create-passkey': {
+      id: '/_authenticated/create-passkey'
+      path: '/create-passkey'
+      fullPath: '/create-passkey'
+      preLoaderRoute: typeof AuthenticatedCreatePasskeyRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/_shell/': {
+      id: '/_authenticated/_shell/'
       path: '/'
       fullPath: '/'
-      preLoaderRoute: typeof AuthenticatedIndexRouteImport
-      parentRoute: typeof AuthenticatedRoute
+      preLoaderRoute: typeof AuthenticatedShellIndexRouteImport
+      parentRoute: typeof AuthenticatedShellRoute
+    }
+    '/_authenticated/_shell/settings/security': {
+      id: '/_authenticated/_shell/settings/security'
+      path: '/settings/security'
+      fullPath: '/settings/security'
+      preLoaderRoute: typeof AuthenticatedShellSettingsSecurityRouteImport
+      parentRoute: typeof AuthenticatedShellRoute
     }
   }
 }
 
+interface AuthenticatedShellRouteChildren {
+  AuthenticatedShellIndexRoute: typeof AuthenticatedShellIndexRoute
+  AuthenticatedShellSettingsSecurityRoute: typeof AuthenticatedShellSettingsSecurityRoute
+}
+
+const AuthenticatedShellRouteChildren: AuthenticatedShellRouteChildren = {
+  AuthenticatedShellIndexRoute: AuthenticatedShellIndexRoute,
+  AuthenticatedShellSettingsSecurityRoute:
+    AuthenticatedShellSettingsSecurityRoute,
+}
+
+const AuthenticatedShellRouteWithChildren =
+  AuthenticatedShellRoute._addFileChildren(AuthenticatedShellRouteChildren)
+
 interface AuthenticatedRouteChildren {
-  AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
+  AuthenticatedShellRoute: typeof AuthenticatedShellRouteWithChildren
+  AuthenticatedCreatePasskeyRoute: typeof AuthenticatedCreatePasskeyRoute
 }
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
-  AuthenticatedIndexRoute: AuthenticatedIndexRoute,
+  AuthenticatedShellRoute: AuthenticatedShellRouteWithChildren,
+  AuthenticatedCreatePasskeyRoute: AuthenticatedCreatePasskeyRoute,
 }
 
 const AuthenticatedRouteWithChildren = AuthenticatedRoute._addFileChildren(

@@ -1,5 +1,5 @@
 import { createMemoryHistory } from '@tanstack/react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 import { getMe } from '@/api/gen/me/me.ts'
@@ -14,8 +14,16 @@ async function renderApp(path: string) {
   return { ...app, screen }
 }
 
+// These tests are about links, sessions and the shell. Chromium can always make a passkey (with a phone, if
+// nothing else), so signing in with a link would stop at the step that suggests one; passkeys.test.tsx
+// tests that step, and here the browser says it cannot.
+beforeEach(() => {
+  vi.spyOn(PublicKeyCredential, 'getClientCapabilities').mockResolvedValue({ passkeyPlatformAuthenticator: false })
+})
+
 afterEach(async () => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   localStorage.clear()
   await page.viewport(1280, 800)
 })
