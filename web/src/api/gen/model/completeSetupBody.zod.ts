@@ -35,7 +35,9 @@ export const CompleteSetupBody = zod.object({
   email: zod
     .email()
     .max(completeSetupBodyEmailMax)
-    .describe("The first admin's email address."),
+    .describe(
+      "The first admin's email address, of at most 254 bytes in UTF-8.",
+    ),
 });
 
 export type CompleteSetupBody = zod.input<typeof CompleteSetupBody>;

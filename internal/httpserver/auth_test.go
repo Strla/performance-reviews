@@ -351,7 +351,7 @@ func TestCrossOriginTrustsAppURL(t *testing.T) {
 	}{
 		{name: "the app's origin", appURL: appURL, origin: "https://reviews.example.com", want: http.StatusNoContent},
 		{name: "another origin", appURL: appURL, origin: "https://evil.example", want: http.StatusForbidden},
-		{name: "the app's origin, not configured", appURL: nil, origin: "https://reviews.example.com", want: http.StatusForbidden},
+		{name: "another app's origin", appURL: &url.URL{Scheme: "https", Host: "people.example.com"}, origin: "https://reviews.example.com", want: http.StatusForbidden},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			server := newTestServerWithConfig(t, Config{AppURL: test.appURL, Database: fakeDatabase{}, Frontend: builtFrontend})
@@ -370,6 +370,53 @@ func TestCrossOriginTrustsAppURL(t *testing.T) {
 
 			if response.StatusCode != test.want {
 				t.Errorf("status = %d, want %d", response.StatusCode, test.want)
+			}
+		})
+	}
+}
+
+func TestNewNeedsTheAppURL(t *testing.T) {
+	if _, err := New(Config{Database: fakeDatabase{}, Frontend: builtFrontend}); err == nil {
+		t.Fatal("New without an AppURL succeeded; passkeys, HSTS and the trusted origin would be off")
+	}
+}
+
+// What the client is told about a request the API cannot read: enough to correct it, without the decoder's
+// Go names.
+func TestBadRequestDetails(t *testing.T) {
+	server := newTestServer(t, fakeDatabase{}, builtFrontend)
+
+	for _, test := range []struct {
+		name   string
+		method string
+		path   string
+		body   string
+		want   string
+	}{
+		{name: "a field of the wrong type", method: http.MethodPost, path: "/api/auth/link", body: `{"token":5}`, want: `The field "token" has the wrong type.`},
+		{name: "no body", method: http.MethodPost, path: "/api/auth/link", body: ``, want: "The request body must be a JSON object, as the API describes."},
+		{name: "not JSON", method: http.MethodPost, path: "/api/auth/link", body: `{"token":`, want: "The request body must be a JSON object, as the API describes."},
+		{name: "an id that is not a UUID", method: http.MethodPatch, path: "/api/me/passkeys/not-a-uuid", body: `{"name":"x"}`, want: "The passkeyId in the address is not valid."},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request, err := http.NewRequestWithContext(t.Context(), test.method, server.URL+test.path, strings.NewReader(test.body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.Header.Set("Content-Type", "application/json")
+
+			response, err := http.DefaultClient.Do(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closeBody(t, response)
+
+			var problem api.Problem
+			if err := json.NewDecoder(response.Body).Decode(&problem); err != nil {
+				t.Fatal(err)
+			}
+			if response.StatusCode != http.StatusBadRequest || problem.Detail == nil || *problem.Detail != test.want {
+				t.Errorf("%d %+v, want 400 with %q", response.StatusCode, problem.Detail, test.want)
 			}
 		})
 	}

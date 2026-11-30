@@ -17,6 +17,10 @@ SELECT touch_session(@session_hash) AS person_id;
 -- name: EndSession :exec
 SELECT end_session(@session_hash);
 
+-- name: EndOtherSessions :one
+-- Ends the current person's sessions but the current one, and returns how many ended.
+SELECT end_other_sessions() AS ended;
+
 -- name: CreateLoginLink :one
 -- Run as app_owner by the admin login-link command; app_api has no access to one_time_links. Returns
 -- pgx.ErrNoRows when no active person has the email.

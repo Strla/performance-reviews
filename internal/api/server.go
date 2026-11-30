@@ -158,8 +158,7 @@ func (s *Server) SignOut(ctx context.Context, _ SignOutRequestObject) (SignOutRe
 		}
 	}
 
-	removal := s.cookies.Removal().String()
-	return SignOut204Response{Headers: SignOut204ResponseHeaders{SetCookie: &removal}}, nil
+	return SignOut204Response{Headers: SignOut204ResponseHeaders{SetCookie: new(s.cookies.Removal().String())}}, nil
 }
 
 // GetMe returns the signed-in person.
@@ -192,12 +191,31 @@ func (s *Server) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeResponse
 	}, nil
 }
 
+// SignOutOtherSessions ends the signed-in person's sessions on every other device.
+func (s *Server) SignOutOtherSessions(ctx context.Context, _ SignOutOtherSessionsRequestObject) (SignOutOtherSessionsResponseObject, error) {
+	session, err := signedIn(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var ended int64
+	err = s.store.AsSession(ctx, session.TokenHash, pgx.ReadWrite, func(q *db.Queries) error {
+		var err error
+		ended, err = q.EndOtherSessions(ctx)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("end the other sessions: %w", err)
+	}
+
+	return SignOutOtherSessions200JSONResponse{Ended: ended}, nil
+}
+
 // sessionEnded is the 401 for a session that ended after the session middleware checked it.
 func (s *Server) sessionEnded() UnauthorizedApplicationProblemPlusJSONResponse {
-	challenge, removal := SessionChallenge, s.cookies.Removal().String()
 	return UnauthorizedApplicationProblemPlusJSONResponse{
 		Body:    problem(http.StatusUnauthorized, SessionEnded),
-		Headers: UnauthorizedResponseHeaders{WWWAuthenticate: &challenge, SetCookie: &removal},
+		Headers: UnauthorizedResponseHeaders{WWWAuthenticate: new(SessionChallenge), SetCookie: new(s.cookies.Removal().String())},
 	}
 }
 

@@ -2,6 +2,8 @@ package httpserver
 
 import (
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -79,6 +81,7 @@ func TestPasskeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	logs := &logBuffer{}
 	server := newTestServerWithConfig(t, Config{
 		AppURL:   appURL,
 		Database: postgres.API,
@@ -86,6 +89,7 @@ func TestPasskeys(t *testing.T) {
 		Auth:     db.New(postgres.Auth),
 		Cookies:  auth.NewCookies(appURL),
 		Frontend: builtFrontend,
+		Logger:   slog.New(slog.NewJSONHandler(logs, nil)),
 	})
 
 	// Ana sets the organization up, and Bo joins it.
@@ -151,8 +155,11 @@ func TestPasskeys(t *testing.T) {
 	startRegistration(ana)
 	wantProblem(t, "a response to another registration", ana.do(http.MethodPost, "/api/me/passkeys", api.NewPasskey{Credential: response}, nil), http.StatusForbidden, "could not be verified")
 
-	wantProblem(t, "the laptop's passkey again", ana.do(http.MethodPost, "/api/me/passkeys", api.NewPasskey{Credential: laptop.create(t, startRegistration(ana))}, nil),
+	again := laptop.create(t, startRegistration(ana))
+	wantProblem(t, "the laptop's passkey again", ana.do(http.MethodPost, "/api/me/passkeys", api.NewPasskey{Credential: again}, nil),
 		http.StatusConflict, "already registered")
+	wantProblem(t, "the refused registration again", ana.do(http.MethodPost, "/api/me/passkeys", api.NewPasskey{Credential: again}, nil),
+		http.StatusForbidden, "took too long")
 
 	// Renaming, and what Bo can do to Ana's passkey.
 	got = ana.do(http.MethodPatch, "/api/me/passkeys/"+created.Id.String(), api.PasskeyChange{Name: "Work laptop"}, nil)
@@ -214,6 +221,21 @@ func TestPasskeys(t *testing.T) {
 		t.Errorf("Ana's passkeys %s, want one, used", got.body)
 	}
 
+	// A signature counter that goes backwards still signs in, and is logged once, not at every later sign-in.
+	for _, counter := range []uint32{10, 5, 20} {
+		laptop.credential.Counter = counter
+		wantStatus(t, fmt.Sprintf("sign in with the counter at %d", counter), signIn(newBrowser(t, server.URL), laptop), http.StatusNoContent)
+	}
+	warnings := 0
+	for _, record := range logs.records(t) {
+		if strings.Contains(fmt.Sprint(record["msg"]), "counter went backwards") {
+			warnings++
+		}
+	}
+	if warnings != 1 {
+		t.Errorf("%d clone warnings logged, want 1", warnings)
+	}
+
 	elsewhere := newAuthenticator()
 	elsewhere.device.Options.UserHandle = []byte("a person on another install")
 	wantProblem(t, "a passkey this app does not know", signIn(stranger, elsewhere), http.StatusForbidden, "cannot sign in here")
@@ -232,8 +254,26 @@ func TestPasskeys(t *testing.T) {
 	}
 	wantProblem(t, "a 21st passkey", ana.do(http.MethodPost, "/api/me/passkeys/options", nil, nil), http.StatusConflict, "the most allowed")
 
-	// A deleted passkey signs no one in.
+	// A deleted passkey signs no one in, and the devices it signed in are signed out; the one deleting it stays.
+	wantStatus(t, "me on the computer the passkey signed in", bo.do(http.MethodGet, "/api/me", nil, nil), http.StatusOK)
 	wantStatus(t, "delete", ana.do(http.MethodDelete, "/api/me/passkeys/"+created.Id.String(), nil, nil), http.StatusNoContent)
+	wantProblem(t, "me on the computer the passkey signed in, after deleting it", bo.do(http.MethodGet, "/api/me", nil, nil), http.StatusUnauthorized, api.SessionEnded)
+	wantStatus(t, "me where it was deleted", ana.do(http.MethodGet, "/api/me", nil, nil), http.StatusOK)
 	wantProblem(t, "delete again", ana.do(http.MethodDelete, "/api/me/passkeys/"+created.Id.String(), nil, nil), http.StatusNotFound, "no passkey")
 	wantProblem(t, "sign in with the deleted passkey", signIn(stranger, laptop), http.StatusForbidden, "cannot sign in here")
+
+	// Signing out on every other device, as after losing one.
+	lostToken, lostHash := auth.NewToken()
+	if _, err := postgres.Owner.Exec(ctx, "INSERT INTO sessions (token_hash, person_id) SELECT $1, id FROM people WHERE email = 'ana@example.com'", lostHash); err != nil {
+		t.Fatal(err)
+	}
+	wantProblem(t, "sign out other devices from another site", ana.do(http.MethodDelete, "/api/me/other-sessions", nil, map[string]string{"Sec-Fetch-Site": "cross-site"}),
+		http.StatusForbidden, "app's own pages")
+	got = ana.do(http.MethodDelete, "/api/me/other-sessions", nil, nil)
+	if got.status != http.StatusOK || got.body != "{\"ended\":1}\n" {
+		t.Errorf("sign out other devices: %d %s, want 200 and one ended", got.status, got.body)
+	}
+	wantProblem(t, "me on the lost device", stranger.do(http.MethodGet, "/api/me", nil, withCookie(lostToken)), http.StatusUnauthorized, api.SessionEnded)
+	wantStatus(t, "me where the others were signed out", ana.do(http.MethodGet, "/api/me", nil, nil), http.StatusOK)
+	wantProblem(t, "sign out other devices signed out", stranger.do(http.MethodDelete, "/api/me/other-sessions", nil, nil), http.StatusUnauthorized, api.NotSignedIn)
 }

@@ -949,7 +949,7 @@ export const getDeletePasskeyUrl = (passkeyId: string) => {
 };
 
 /**
- * The passkey stops working here at once; the person's passkey manager keeps it until they remove it there.
+ * The passkey stops working here at once; the person's passkey manager keeps it until they remove it there. Removing a way to sign in also signs the person out on every other device (OWASP ASVS 5.0, 7.4.3); the session that deletes it stays.
  * @summary Delete one of the signed-in person's passkeys
  */
 export const deletePasskey = async (
@@ -1035,7 +1035,7 @@ export type DeletePasskeyMutationError = globalThis.Error & {
 export type DeletePasskeyMutationVariables = { passkeyId: string };
 
 /**
- * The passkey stops working here at once; the person's passkey manager keeps it until they remove it there.
+ * The passkey stops working here at once; the person's passkey manager keeps it until they remove it there. Removing a way to sign in also signs the person out on every other device (OWASP ASVS 5.0, 7.4.3); the session that deletes it stays.
  * @summary Delete one of the signed-in person's passkeys
  */
 export const useDeletePasskey = <

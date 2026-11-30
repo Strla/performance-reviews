@@ -339,6 +339,8 @@ paths:
       summary: Delete one of the signed-in person's passkeys
       description: >-
         The passkey stops working here at once; the person's passkey manager keeps it until they remove it there.
+        Removing a way to sign in also signs the person out on every other device (OWASP ASVS 5.0, 7.4.3); the
+        session that deletes it stays.
       tags:
         - passkeys
       responses:
@@ -348,6 +350,24 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /api/me/other-sessions:
+    delete:
+      operationId: signOutOtherSessions
+      summary: Sign the signed-in person out on every other device
+      description: Ends all of the person's sessions except the one that makes this request.
+      tags:
+        - me
+      responses:
+        "200":
+          description: The other sessions have ended
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EndedSessions"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         default:
           $ref: "#/components/responses/UnexpectedError"
 components:
@@ -460,7 +480,7 @@ components:
           minLength: 1
           maxLength: 200
         email:
-          description: The first admin's email address.
+          description: The first admin's email address, of at most 254 bytes in UTF-8.
           type: string
           format: email
           maxLength: 254
@@ -603,3 +623,13 @@ components:
           description: When the passkey last signed in; left out until it has.
           type: string
           format: date-time
+    EndedSessions:
+      type: object
+      required:
+        - ended
+      properties:
+        ended:
+          description: How many sessions ended.
+          type: integer
+          format: int64
+          minimum: 0

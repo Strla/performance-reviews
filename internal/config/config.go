@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"net/url"
 	"os"
@@ -37,7 +38,8 @@ func Load() Config {
 // ParseAppURL checks APP_URL, the address people open the app at, such as https://reviews.example.com. Sign-in
 // links start with it, and the session cookie needs HTTPS, so plain http is accepted only for localhost, for
 // trying the app out and for development. Passkeys belong to its host name, which must be a domain name:
-// browsers refuse passkeys for an IP address. The host name is returned in lower case.
+// browsers refuse passkeys for an IP address. It is returned as browsers write an origin: the host name in
+// lower case, without the scheme's default port, so it matches what they send.
 func ParseAppURL(raw string) (*url.URL, error) {
 	if raw == "" {
 		return nil, errors.New("APP_URL is not set; set it to the address people open the app at, such as https://reviews.example.com")
@@ -53,16 +55,25 @@ func ParseAppURL(raw string) (*url.URL, error) {
 		return nil, fmt.Errorf("APP_URL %q must start with https:// and a host name", raw)
 	case appURL.User != nil, appURL.Path != "" && appURL.Path != "/", appURL.RawQuery != "", appURL.Fragment != "":
 		return nil, fmt.Errorf("APP_URL %q must be only a scheme and a host, such as https://reviews.example.com; the app cannot be served under a path", raw)
+	case strings.HasSuffix(appURL.Hostname(), "."):
+		return nil, fmt.Errorf("APP_URL %q must not end its host name with a dot", raw)
 	case isIPAddress(appURL.Hostname()):
 		return nil, fmt.Errorf("APP_URL %q must use a host name, such as localhost, not an IP address: browsers allow passkeys only for host names", raw)
 	case appURL.Scheme == "http" && !isLocalhost(appURL.Hostname()):
 		return nil, fmt.Errorf("APP_URL %q must use https; plain http works only for localhost", raw)
 	}
 
-	appURL.Host = strings.ToLower(appURL.Host)
+	host, port := strings.ToLower(appURL.Hostname()), appURL.Port()
+	if port == "" || port == defaultPorts[appURL.Scheme] {
+		appURL.Host = host
+	} else {
+		appURL.Host = net.JoinHostPort(host, port)
+	}
 	appURL.Path = ""
 	return appURL, nil
 }
+
+var defaultPorts = map[string]string{"http": "80", "https": "443"}
 
 func isLocalhost(host string) bool {
 	host = strings.ToLower(host)

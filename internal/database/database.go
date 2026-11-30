@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -21,26 +22,33 @@ const (
 	ownerRole   = "app_owner"
 	requestRole = "app_api"
 	authRole    = "app_auth"
+	workerRole  = "app_worker"
 )
 
 //go:embed migrations/*.sql
 var migrationFiles embed.FS
 
 // Session settings for each pool. They live here rather than only in the bootstrap script, which most
-// installs run once, so a new release reaches every install. A setting in the database URL wins.
+// installs run once, so a new release reaches every install. A setting in the database URL wins. The
+// application name tells the pools apart in pg_stat_activity and the server log.
 var (
 	// requestSettings bound every request: one statement, a transaction left idle, and a whole transaction.
 	// transaction_timeout must stay above the other two, or Postgres ignores them.
 	requestSettings = map[string]string{
+		"application_name":                    "performance-reviews api",
 		"statement_timeout":                   "15s",
 		"idle_in_transaction_session_timeout": "30s",
 		"transaction_timeout":                 "60s",
 	}
 
+	// authSettings are the request pool's, under a name of its own in pg_stat_activity.
+	authSettings = withSetting(requestSettings, "application_name", "performance-reviews auth")
+
 	// ownerSettings make a migration that waits behind a running request give up instead of queueing every
 	// later query on the same table behind it. Migrations themselves may take as long as they need.
 	ownerSettings = map[string]string{
-		"lock_timeout": "5s",
+		"application_name": "performance-reviews migrate",
+		"lock_timeout":     "5s",
 	}
 )
 
@@ -52,7 +60,13 @@ func OpenRequestPool(ctx context.Context, url string) (*pgxpool.Pool, error) {
 // OpenAuthPool connects as the app_auth role that starts the session of a verified passkey sign-in. Its
 // steps are short single statements, so it gets the request pool's limits.
 func OpenAuthPool(ctx context.Context, url string) (*pgxpool.Pool, error) {
-	return open(ctx, url, requestSettings)
+	return open(ctx, url, authSettings)
+}
+
+func withSetting(settings map[string]string, name, value string) map[string]string {
+	copied := maps.Clone(settings)
+	copied[name] = value
+	return copied
 }
 
 // OpenOwnerPool connects as the app_owner role that runs migrations.
@@ -215,6 +229,41 @@ func hasPending(ctx context.Context, db *sql.DB, migrations fs.FS) (bool, error)
 	return provider.HasPending(ctx)
 }
 
+// SchemaVersions returns the version of the database's schema, the last migration applied, and of the newest
+// migration in this binary. A database ahead of the binary means an older release runs on a newer schema.
+func SchemaVersions(ctx context.Context, pool *pgxpool.Pool) (database, app int64, err error) {
+	migrations, err := fs.Sub(migrationFiles, "migrations")
+	if err != nil {
+		return 0, 0, err
+	}
+
+	return schemaVersions(ctx, pool, migrations)
+}
+
+func schemaVersions(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS) (database, app int64, err error) {
+	db := stdlib.OpenDBFromPool(pool)
+	defer func() {
+		err = errors.Join(err, db.Close())
+	}()
+
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations)
+	if err != nil {
+		return 0, 0, fmt.Errorf("prepare migrations: %w", err)
+	}
+
+	database, err = provider.GetDBVersion(ctx)
+	if err != nil {
+		return 0, 0, fmt.Errorf("read the schema version: %w", err)
+	}
+
+	sources := provider.ListSources()
+	if len(sources) > 0 {
+		app = sources[len(sources)-1].Version
+	}
+
+	return database, app, nil
+}
+
 // CheckRequestRole returns an error unless the pool connects as app_api, and as a role that can see and change
 // no more than its grants allow; see checkLimitedRole.
 func CheckRequestRole(ctx context.Context, pool *pgxpool.Pool) error {
@@ -228,11 +277,13 @@ func CheckAuthRole(ctx context.Context, pool *pgxpool.Pool) error {
 }
 
 // checkLimitedRole returns an error if the pool's role is not want, or could see or change more than its
-// grants allow: a superuser, a role that bypasses row-level security, a member of either, or a role that owns
-// tables. setting names the URL to fix.
+// grants allow: a superuser, a role that bypasses row-level security, a member of either, a role that owns
+// tables, or a member of another of the app's roles, which would add that role's grants to its own (app_api
+// in app_auth could start the session of any passkey). setting names the URL to fix.
 func checkLimitedRole(ctx context.Context, pool *pgxpool.Pool, want, setting string) error {
 	var role string
 	var superuser, bypassesRLS, ownsTables bool
+	var otherRole *string
 
 	err := pool.QueryRow(ctx, `
 		SELECT current_user,
@@ -240,7 +291,11 @@ func checkLimitedRole(ctx context.Context, pool *pgxpool.Pool, want, setting str
 		       EXISTS (SELECT FROM pg_roles r WHERE r.rolbypassrls AND pg_has_role(current_user, r.oid, 'MEMBER')),
 		       EXISTS (SELECT FROM pg_class c
 		               WHERE c.relnamespace = 'public'::regnamespace
-		                 AND pg_has_role(current_user, c.relowner, 'MEMBER'))`).Scan(&role, &superuser, &bypassesRLS, &ownsTables)
+		                 AND pg_has_role(current_user, c.relowner, 'MEMBER')),
+		       (SELECT min(r.rolname) FROM pg_roles r
+		        WHERE r.rolname = ANY($1::text[]) AND r.rolname <> current_user
+		          AND pg_has_role(current_user, r.oid, 'MEMBER'))`,
+		[]string{ownerRole, requestRole, authRole, workerRole}).Scan(&role, &superuser, &bypassesRLS, &ownsTables, &otherRole)
 	if err != nil {
 		return fmt.Errorf("check database role: %w", err)
 	}
@@ -252,6 +307,8 @@ func checkLimitedRole(ctx context.Context, pool *pgxpool.Pool, want, setting str
 		return fmt.Errorf("database role %q can bypass row-level security; %s must use the %s role", role, setting, want)
 	case ownsTables:
 		return fmt.Errorf("database role %q owns tables; %s must use the %s role", role, setting, want)
+	case otherRole != nil:
+		return fmt.Errorf("database role %q is a member of %s and has its rights too; revoke that membership", role, *otherRole)
 	case role != want:
 		return fmt.Errorf("database role %q is not %s; %s must use the %s role", role, want, setting, want)
 	}

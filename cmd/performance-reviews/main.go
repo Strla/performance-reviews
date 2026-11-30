@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -43,12 +44,22 @@ The admin commands run as the app_owner role (DATABASE_OWNER_URL) and need APP_U
 `
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	logger := slog.New(slog.NewJSONHandler(logOutput(os.Args[1:]), nil))
 
 	if err := run(os.Args[1:], logger); err != nil {
 		logger.Error("command failed", "error", err)
 		os.Exit(1)
 	}
+}
+
+// logOutput is where a command logs: serve's log is the app's output, on stdout; the other commands keep stdout
+// for what they print, such as an admin link, so their log goes to stderr.
+func logOutput(args []string) *os.File {
+	if len(args) > 0 && args[0] == "serve" {
+		return os.Stdout
+	}
+
+	return os.Stderr
 }
 
 func run(args []string, logger *slog.Logger) error {
@@ -102,6 +113,17 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		return err
 	}
 
+	databaseVersion, appVersion, err := database.SchemaVersions(ctx, pool)
+	if err != nil {
+		return err
+	}
+	if databaseVersion > appVersion {
+		// An older release running on a newer schema, as after rolling back: it may work, or fail on what
+		// the newer migrations changed.
+		logger.Warn("the database's schema is newer than this release of the app; run the release that migrated it",
+			"database_version", databaseVersion, "app_version", appVersion)
+	}
+
 	if cfg.DatabaseAuthURL == "" {
 		return errors.New("DATABASE_AUTH_URL is not set")
 	}
@@ -149,11 +171,17 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
 
+	var listenConfig net.ListenConfig
+	listener, err := listenConfig.Listen(ctx, "tcp", cfg.ListenAddr)
+	if err != nil {
+		return fmt.Errorf("listen on %s: %w", cfg.ListenAddr, err)
+	}
+
 	serveErr := make(chan error, 1)
 	go func() {
-		logger.Info("listening", "addr", cfg.ListenAddr)
-		serveErr <- server.ListenAndServe()
+		serveErr <- server.Serve(listener)
 	}()
+	logger.Info("listening", "addr", listener.Addr().String())
 
 	select {
 	case err := <-serveErr:
@@ -165,7 +193,14 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	defer cancel()
 
 	logger.Info("shutting down")
-	return server.Shutdown(shutdownCtx)
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		// Requests still running would hold their database connections, and closing the pools waits for
+		// those; closing the connections cancels the requests, within compose's 20 s stop grace period.
+		logger.Warn("requests did not finish in time; closing their connections", "error", err)
+		return errors.Join(err, server.Close())
+	}
+
+	return nil
 }
 
 // logSetupLink logs a link that sets up the organization and its first admin, while there is none. Anyone
@@ -216,7 +251,7 @@ func admin(ctx context.Context, cfg config.Config, args []string) error {
 	switch {
 	case len(args) == 1 && args[0] == "setup-link":
 	case len(args) == 2 && args[0] == "login-link":
-		email = args[1]
+		email = strings.TrimSpace(args[1])
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		return errors.New("usage: admin setup-link, or admin login-link <email>")
@@ -288,8 +323,8 @@ func healthcheck(ctx context.Context, cfg config.Config) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
-	url := "http://" + localAddress(cfg.ListenAddr) + httpserver.HealthPath
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	address := "http://" + localAddress(cfg.ListenAddr) + httpserver.HealthPath
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return err
 	}

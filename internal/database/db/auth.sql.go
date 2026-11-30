@@ -72,6 +72,18 @@ func (q *Queries) CreateSetupLink(ctx context.Context, linkHash []byte) (time.Ti
 	return expires_at, err
 }
 
+const endOtherSessions = `-- name: EndOtherSessions :one
+SELECT end_other_sessions() AS ended
+`
+
+// Ends the current person's sessions but the current one, and returns how many ended.
+func (q *Queries) EndOtherSessions(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, endOtherSessions)
+	var ended int64
+	err := row.Scan(&ended)
+	return ended, err
+}
+
 const endSession = `-- name: EndSession :exec
 SELECT end_session($1)
 `

@@ -59,6 +59,7 @@ SELECT current_person_id(), $1, $2, $3, $4, $5, $6, $7,
     $8::text[], $9, $10, $11, $12,
     $13
 WHERE (SELECT count(*) FROM passkeys AS k WHERE k.person_id = current_person_id()) < $14::bigint
+ON CONFLICT (credential_id) DO NOTHING
 RETURNING id, name, synced, created_at, last_used_at
 `
 
@@ -87,8 +88,9 @@ type CreatePasskeyRow struct {
 	LastUsedAt *time.Time
 }
 
-// Adds a passkey for the current person while they have fewer than max_passkeys; returns pgx.ErrNoRows when
-// they have that many.
+// Adds a passkey for the current person while they have fewer than max_passkeys. Returns pgx.ErrNoRows when
+// they have that many, or when anyone has registered the credential already; CountPasskeys tells which. The
+// limit is soft: requests that run at the same moment may pass it together.
 func (q *Queries) CreatePasskey(ctx context.Context, arg CreatePasskeyParams) (CreatePasskeyRow, error) {
 	row := q.db.QueryRow(ctx, createPasskey,
 		arg.Name,
@@ -117,8 +119,23 @@ func (q *Queries) CreatePasskey(ctx context.Context, arg CreatePasskeyParams) (C
 	return i, err
 }
 
+const createPasskeyUser = `-- name: CreatePasskeyUser :exec
+INSERT INTO passkey_users (person_id, user_handle)
+SELECT current_person_id(), $1
+WHERE current_person_id() IS NOT NULL
+ON CONFLICT (person_id) DO NOTHING
+`
+
+// Stores new_handle as the current person's WebAuthn user handle unless they have one. Read it with
+// GetPasskeyUserHandle, in a statement of its own: one that also read it would not see a handle that a
+// concurrent transaction stored while this one waited for it (PostgreSQL 13.2.1, Read Committed).
+func (q *Queries) CreatePasskeyUser(ctx context.Context, newHandle []byte) error {
+	_, err := q.db.Exec(ctx, createPasskeyUser, newHandle)
+	return err
+}
+
 const deletePasskey = `-- name: DeletePasskey :one
-DELETE FROM passkeys WHERE id = $1
+DELETE FROM passkeys WHERE id = $1 AND person_id = current_person_id()
 RETURNING id
 `
 
@@ -128,29 +145,6 @@ func (q *Queries) DeletePasskey(ctx context.Context, id uuid.UUID) (uuid.UUID, e
 	var id_2 uuid.UUID
 	err := row.Scan(&id_2)
 	return id_2, err
-}
-
-const ensurePasskeyUser = `-- name: EnsurePasskeyUser :one
-WITH inserted AS (
-    INSERT INTO passkey_users (person_id, user_handle)
-    SELECT current_person_id(), $1
-    WHERE current_person_id() IS NOT NULL
-    ON CONFLICT (person_id) DO NOTHING
-    RETURNING user_handle
-)
-SELECT user_handle FROM inserted
-UNION ALL
-SELECT u.user_handle FROM passkey_users AS u WHERE u.person_id = current_person_id()
-LIMIT 1
-`
-
-// Returns the current person's WebAuthn user handle, storing new_handle first if they have none. Returns
-// pgx.ErrNoRows without a current person.
-func (q *Queries) EnsurePasskeyUser(ctx context.Context, newHandle []byte) ([]byte, error) {
-	row := q.db.QueryRow(ctx, ensurePasskeyUser, newHandle)
-	var user_handle []byte
-	err := row.Scan(&user_handle)
-	return user_handle, err
 }
 
 const getPasskeyForSignIn = `-- name: GetPasskeyForSignIn :one
@@ -175,6 +169,18 @@ func (q *Queries) GetPasskeyForSignIn(ctx context.Context, credentialID []byte) 
 		&i.UserHandle,
 	)
 	return i, err
+}
+
+const getPasskeyUserHandle = `-- name: GetPasskeyUserHandle :one
+SELECT user_handle FROM passkey_users WHERE person_id = current_person_id()
+`
+
+// Returns pgx.ErrNoRows when there is no current person, or they have no user handle.
+func (q *Queries) GetPasskeyUserHandle(ctx context.Context) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getPasskeyUserHandle)
+	var user_handle []byte
+	err := row.Scan(&user_handle)
+	return user_handle, err
 }
 
 const listPasskeyCredentialIDs = `-- name: ListPasskeyCredentialIDs :many
@@ -244,7 +250,7 @@ func (q *Queries) ListPasskeys(ctx context.Context) ([]ListPasskeysRow, error) {
 
 const renamePasskey = `-- name: RenamePasskey :one
 UPDATE passkeys SET name = $1
-WHERE id = $2
+WHERE id = $2 AND person_id = current_person_id()
 RETURNING id, name, synced, created_at, last_used_at
 `
 

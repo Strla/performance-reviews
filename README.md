@@ -86,9 +86,10 @@ Passkeys belong to `APP_URL`'s host name. Changing only the port or the scheme k
 | --- | --- |
 | First start, no organization yet | Open the setup link from the app's log, or from `docker compose run --rm migrate admin setup-link`. It works once and for an hour. |
 | Someone lost access | `docker compose run --rm migrate admin login-link ana@example.com` prints a sign-in link for that person. It works once and for 15 minutes, and signs them out everywhere else. |
+| Someone lost a device | Deleting the device's passkey on the Security page signs them out on every other device; the API's `DELETE /api/me/other-sessions` does that without deleting anything. |
 | Everyday sign-in | "Sign in with a passkey" on the sign-in page. After setup or a sign-in link, the app suggests creating a passkey to anyone who has none; Security, in the account menu, lists them. |
 
-The admin commands run as `app_owner`, so a server running as `app_api` cannot make sign-in links for anyone. Every link carries its token after `#`, which browsers never send to a server, so it stays out of access logs and proxies.
+Deactivating a person ends their sessions, their unused sign-in links and their open passkey requests, so reactivating them later restores none of these. The admin commands run as `app_owner`, so a server running as `app_api` cannot make sign-in links for anyone. Every link carries its token after `#`, which browsers never send to a server, so it stays out of access logs and proxies.
 
 ## Database roles
 
@@ -135,6 +136,8 @@ For example AWS RDS, Cloud SQL or Azure, where there is no superuser. It needs P
    `migrate.env` holds `DATABASE_OWNER_URL` (as `app_owner`) and `app.env` holds `DATABASE_URL` (as `app_api`) and `DATABASE_AUTH_URL` (as `app_auth`); both hold `APP_URL`. The admin commands use `migrate.env`: `docker run --rm --env-file migrate.env performance-reviews:local admin setup-link`.
 
 Managed Postgres usually requires TLS: RDS rejects unencrypted connections from PostgreSQL 15 on, so `sslmode=disable` from `.env.example` fails there. Use `sslmode=verify-full&sslrootcert=/certs/global-bundle.pem` and mount the provider's CA bundle into the container (`-v ./global-bundle.pem:/certs/global-bundle.pem:ro`); the image's own CA list does not include the RDS certificate authorities.
+
+The app matches email addresses whatever their letter case, with an index on `lower(email)`, and `lower()` follows the database's locale. Moving the database to a server or image with a different C library or locale can change how some letters fold, so after such a move run `REINDEX INDEX people_organization_email_key` before starting the app.
 
 ### Updating an install from before passkeys
 
@@ -190,7 +193,7 @@ sqlc reads the migrations as its schema and parses them with the PostgreSQL 17 g
 | `make generate` | regenerate the Go server code and the TypeScript client after editing `api/openapi.yaml`, and the query code after editing a migration or a query in `internal/database/queries/` (run `make web` once first) |
 | `make build` | frontend plus a static binary in `bin/` |
 
-The binary's commands are `migrate` (as `app_owner`), `serve` (as `app_api`, and `app_auth` for passkey sign-ins, once migrations have run), `admin setup-link` and `admin login-link <email>` (as `app_owner`), and `healthcheck` (used by the container health check, since the image has no shell). `serve` and the admin commands need `APP_URL`.
+The binary's commands are `migrate` (as `app_owner`), `serve` (as `app_api`, and `app_auth` for passkey sign-ins, once migrations have run), `admin setup-link` and `admin login-link <email>` (as `app_owner`), and `healthcheck` (used by the container health check, since the image has no shell). `serve` and the admin commands need `APP_URL`. `serve` logs to stdout; the other commands keep stdout for what they print, such as a link, and log to stderr. `serve` warns when the database's schema is newer than its own migrations, as after rolling back to an older release.
 
 ## Frontend conventions
 
