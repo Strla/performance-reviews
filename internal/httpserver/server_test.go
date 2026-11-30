@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -42,6 +43,9 @@ func newTestServerWithConfig(t *testing.T, config Config) *httptest.Server {
 
 	if config.Logger == nil {
 		config.Logger = slog.New(slog.DiscardHandler)
+	}
+	if config.AppURL == nil {
+		config.AppURL = &url.URL{Scheme: "http", Host: "localhost:8080"}
 	}
 	handler, err := New(config)
 	if err != nil {
@@ -242,13 +246,13 @@ func TestProblemResponses(t *testing.T) {
 			wantDetail: "The request body must not exceed 1048576 bytes.",
 		},
 		{
-			name: "invalid request",
+			name: "invalid request, whose cause stays in the log",
 			handle: func(w http.ResponseWriter, r *http.Request) {
 				badRequestHandler(discard)(w, r, errors.New("invalid format for parameter id"))
 			},
 			wantStatus: http.StatusBadRequest,
 			wantTitle:  "Bad Request",
-			wantDetail: "invalid format for parameter id",
+			wantDetail: "The request is not valid.",
 		},
 		{
 			name: "internal error hides its cause",

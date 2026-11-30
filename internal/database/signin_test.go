@@ -387,5 +387,16 @@ func TestSignInLinksAndSessions(t *testing.T) {
 		if _, err := createLink("ana@example.com"); !errors.Is(err, pgx.ErrNoRows) {
 			t.Errorf("new link: err = %v, want no rows", err)
 		}
+
+		// Ended, not only refused: reactivating her brings neither back.
+		if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'active' WHERE id = $1", ana.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := touch(session); !errors.Is(err, pgx.ErrNoRows) {
+			t.Errorf("session after reactivation: err = %v, want no rows", err)
+		}
+		if _, _, err := signIn(link); !errors.Is(err, pgx.ErrNoRows) {
+			t.Errorf("link after reactivation: err = %v, want no rows", err)
+		}
 	})
 }

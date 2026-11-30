@@ -14,6 +14,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
 
 	"github.com/strla/performance-reviews/internal/database/databasetest"
 )
@@ -98,6 +100,61 @@ func TestMigrate(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "have not been applied") {
 		t.Fatalf("CheckMigrated with a pending migration: err = %v, want \"have not been applied\"", err)
 	}
+
+	databaseVersion, appVersion, err := SchemaVersions(t.Context(), db.API)
+	if err != nil || databaseVersion != appVersion || appVersion != int64(len(files)) {
+		t.Errorf("SchemaVersions = %d, %d, %v; want both %d", databaseVersion, appVersion, err, len(files))
+	}
+
+	// An older release, which knows only the first three migrations, sees a newer schema.
+	older := fstest.MapFS{}
+	for _, name := range files[:3] {
+		data, err := fs.ReadFile(migrationFiles, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		older[strings.TrimPrefix(name, "migrations/")] = &fstest.MapFile{Data: data}
+	}
+	databaseVersion, appVersion, err = schemaVersions(t.Context(), db.API, older)
+	if err != nil || databaseVersion != int64(len(files)) || appVersion != 3 {
+		t.Errorf("an older release's SchemaVersions = %d, %d, %v; want %d and 3", databaseVersion, appVersion, err, len(files))
+	}
+}
+
+// Every Down section runs, back to an empty schema, and the migrations apply again after it.
+func TestMigrationsGoDownAndUpAgain(t *testing.T) {
+	t.Parallel()
+	db := databasetest.Start(t)
+	ctx := t.Context()
+
+	if _, err := Migrate(ctx, db.Owner); err != nil {
+		t.Fatal(err)
+	}
+
+	migrations, err := fs.Sub(migrationFiles, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := stdlib.OpenDBFromPool(db.Owner)
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := provider.DownTo(ctx, 0); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	if tableExists(t, db.Owner, "organizations") {
+		t.Fatal("organizations is still there after going all the way down")
+	}
+
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+	if err := CheckMigrated(ctx, db.API); err != nil {
+		t.Fatalf("after going down and up again: %v", err)
+	}
 }
 
 func TestOptionSettings(t *testing.T) {
@@ -144,6 +201,7 @@ func TestPoolSettings(t *testing.T) {
 	t.Cleanup(requestPool.Close)
 
 	for name, want := range map[string]string{
+		"application_name":                    "performance-reviews api",
 		"statement_timeout":                   "15s",
 		"idle_in_transaction_session_timeout": "30s",
 		"transaction_timeout":                 "1min",
@@ -181,6 +239,18 @@ func TestPoolSettings(t *testing.T) {
 
 	if value, _ := setting(ownerPool, "lock_timeout"); value != "5s" {
 		t.Errorf("owner pool lock_timeout = %s, want 5s", value)
+	}
+
+	authPool, err := OpenAuthPool(ctx, db.RoleURL(t, "app_auth"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(authPool.Close)
+
+	for pool, want := range map[*pgxpool.Pool]string{ownerPool: "performance-reviews migrate", authPool: "performance-reviews auth"} {
+		if value, _ := setting(pool, "application_name"); value != want {
+			t.Errorf("application_name = %q, want %q", value, want)
+		}
 	}
 }
 
@@ -237,6 +307,21 @@ func TestRoles(t *testing.T) {
 		}
 		if err := CheckAuthRole(ctx, db.Auth); err != nil {
 			t.Error(err)
+		}
+	})
+
+	t.Run("a role that is a member of another of the app's roles fails the startup check", func(t *testing.T) {
+		if _, err := db.Superuser.Exec(ctx, "GRANT app_auth TO app_api"); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if _, err := db.Superuser.Exec(ctx, "REVOKE app_auth FROM app_api"); err != nil {
+				t.Error(err)
+			}
+		}()
+
+		if err := CheckRequestRole(ctx, db.API); err == nil || !strings.Contains(err.Error(), "member of app_auth") {
+			t.Errorf("app_api in app_auth: err = %v, want it to name the membership", err)
 		}
 	})
 
@@ -342,6 +427,7 @@ func TestRoles(t *testing.T) {
 			"current_organization_id() app_api EXECUTE",
 			"current_person_id() app_api EXECUTE",
 			"current_person_id() app_worker EXECUTE",
+			"end_other_sessions() app_api EXECUTE",
 			"end_session() app_api EXECUTE",
 			"goose_db_version app_api SELECT",
 			"organizations app_api SELECT",

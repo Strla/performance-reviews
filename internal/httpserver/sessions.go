@@ -74,16 +74,14 @@ func sessions(store *database.Store, cookies auth.Cookies, logger *slog.Logger) 
 // rewrites the Host header, as nginx does by default.
 func newCrossOriginCheck(logger *slog.Logger, appURL *url.URL) (func(http.Handler) http.Handler, error) {
 	protection := http.NewCrossOriginProtection()
-	if appURL != nil {
-		if err := protection.AddTrustedOrigin(appURL.Scheme + "://" + appURL.Host); err != nil {
-			return nil, err
-		}
+	if err := protection.AddTrustedOrigin(appURL.Scheme + "://" + appURL.Host); err != nil {
+		return nil, err
 	}
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if err := protection.Check(r); err != nil {
-				logger.Warn("cross-origin request rejected", "method", r.Method, "path", r.URL.Path,
+				logger.WarnContext(r.Context(), "cross-origin request rejected", "method", r.Method, "path", r.URL.Path,
 					"origin", r.Header.Get("Origin"), "sec_fetch_site", r.Header.Get("Sec-Fetch-Site"))
 				writeProblem(w, http.StatusForbidden, "Requests that change data must come from the app's own pages.")
 				return

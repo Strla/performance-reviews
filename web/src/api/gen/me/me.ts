@@ -4,21 +4,25 @@
  * Performance Reviews API
  * OpenAPI spec version: 0.1.0
  */
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
   DataTag,
   DefinedInitialDataOptions,
   DefinedUseQueryResult,
+  MutationFunction,
   QueryClient,
   QueryFunction,
   QueryKey,
   UndefinedInitialDataOptions,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult,
 } from "@tanstack/react-query";
 
-import { Me } from "../model";
+import { EndedSessions, Me } from "../model";
 import type {
+  EndedSessionsOutput,
   MeOutput,
   UnauthorizedResponse,
   UnexpectedErrorResponse,
@@ -216,3 +220,132 @@ export function useGetMe<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getSignOutOtherSessionsUrl = () => {
+  return `/api/me/other-sessions`;
+};
+
+/**
+ * Ends all of the person's sessions except the one that makes this request.
+ * @summary Sign the signed-in person out on every other device
+ */
+export const signOutOtherSessions = async (
+  options?: RequestInit,
+): Promise<EndedSessionsOutput> => {
+  const res = await fetch(getSignOutOtherSessionsUrl(), {
+    ...options,
+    method: "DELETE",
+  });
+
+  const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: EndedSessions; status?: number } =
+      new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, "cause", {
+        value: cause,
+        configurable: true,
+        writable: true,
+      });
+    }
+    throw err;
+  }
+  const parsedBody = body
+    ? contentType.includes("json")
+      ? JSON.parse(body)
+      : body
+    : {};
+  const data =
+    res.ok && contentType.includes("json")
+      ? EndedSessions.parse(parsedBody)
+      : parsedBody;
+  return data;
+};
+
+export const getSignOutOtherSessionsMutationKey = () =>
+  ["signOutOtherSessions"] as const;
+
+export const getSignOutOtherSessionsMutationOptions = <
+  TError = globalThis.Error & {
+    info?: UnauthorizedResponse | UnexpectedErrorResponse;
+    status?: number;
+  },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof signOutOtherSessions>>,
+    TError,
+    void,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof signOutOtherSessions>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = getSignOutOtherSessionsMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof signOutOtherSessions>>,
+    void
+  > = () => {
+    return signOutOtherSessions(fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SignOutOtherSessionsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof signOutOtherSessions>>
+>;
+
+export type SignOutOtherSessionsMutationError = globalThis.Error & {
+  info?: UnauthorizedResponse | UnexpectedErrorResponse;
+  status?: number;
+};
+
+/**
+ * Ends all of the person's sessions except the one that makes this request.
+ * @summary Sign the signed-in person out on every other device
+ */
+export const useSignOutOtherSessions = <
+  TError = globalThis.Error & {
+    info?: UnauthorizedResponse | UnexpectedErrorResponse;
+    status?: number;
+  },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof signOutOtherSessions>>,
+      TError,
+      void,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof signOutOtherSessions>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(
+    getSignOutOtherSessionsMutationOptions(options),
+    queryClient,
+  );
+};

@@ -75,6 +75,12 @@ func (e MeRole) Valid() bool {
 	}
 }
 
+// EndedSessions defines model for EndedSessions.
+type EndedSessions struct {
+	// Ended How many sessions ended.
+	Ended int64 `json:"ended"`
+}
+
 // Health defines model for Health.
 type Health struct {
 	Database HealthDatabase `json:"database"`
@@ -162,7 +168,7 @@ type Problem struct {
 
 // Setup defines model for Setup.
 type Setup struct {
-	// Email The first admin's email address.
+	// Email The first admin's email address, of at most 254 bytes in UTF-8.
 	Email string `json:"email"`
 
 	// Name The first admin's name.
@@ -226,6 +232,9 @@ type ServerInterface interface {
 	// GetMe Return the signed-in person
 	// (GET /api/me)
 	GetMe(w http.ResponseWriter, r *http.Request)
+	// SignOutOtherSessions Sign the signed-in person out on every other device
+	// (DELETE /api/me/other-sessions)
+	SignOutOtherSessions(w http.ResponseWriter, r *http.Request)
 	// ListPasskeys List the signed-in person's passkeys
 	// (GET /api/me/passkeys)
 	ListPasskeys(w http.ResponseWriter, r *http.Request)
@@ -347,6 +356,26 @@ func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SignOutOtherSessions operation middleware
+func (siw *ServerInterfaceWrapper) SignOutOtherSessions(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SignOutOtherSessions(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -612,6 +641,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/me/passkeys/options", wrapper.StartPasskeyRegistration)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/me/passkeys/{passkeyId}", wrapper.DeletePasskey)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/me/passkeys/{passkeyId}", wrapper.RenamePasskey)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/me/other-sessions", wrapper.SignOutOtherSessions)
 
 	return m
 }
@@ -1117,6 +1147,78 @@ func (response GetMedefaultApplicationProblemPlusJSONResponse) VisitGetMeRespons
 	return err
 }
 
+type SignOutOtherSessionsRequestObject struct {
+}
+
+type SignOutOtherSessionsResponseObject interface {
+	VisitSignOutOtherSessionsResponse(w http.ResponseWriter) error
+}
+
+type SignOutOtherSessions200JSONResponse EndedSessions
+
+func (response SignOutOtherSessions200JSONResponse) VisitSignOutOtherSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignOutOtherSessions401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response SignOutOtherSessions401ApplicationProblemPlusJSONResponse) VisitSignOutOtherSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.SetCookie != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Set-Cookie", *response.Headers.SetCookie, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Set-Cookie: %w", err)
+			}
+			w.Header().Set("Set-Cookie", v)
+		}
+	}
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignOutOtherSessionsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SignOutOtherSessionsdefaultApplicationProblemPlusJSONResponse) VisitSignOutOtherSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListPasskeysRequestObject struct {
 }
 
@@ -1604,6 +1706,9 @@ type StrictServerInterface interface {
 	// GetMe Return the signed-in person
 	// (GET /api/me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
+	// SignOutOtherSessions Sign the signed-in person out on every other device
+	// (DELETE /api/me/other-sessions)
+	SignOutOtherSessions(ctx context.Context, request SignOutOtherSessionsRequestObject) (SignOutOtherSessionsResponseObject, error)
 	// ListPasskeys List the signed-in person's passkeys
 	// (GET /api/me/passkeys)
 	ListPasskeys(ctx context.Context, request ListPasskeysRequestObject) (ListPasskeysResponseObject, error)
@@ -1845,6 +1950,30 @@ func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMeResponseObject); ok {
 		if err := validResponse.VisitGetMeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SignOutOtherSessions operation middleware
+func (sh *strictHandler) SignOutOtherSessions(w http.ResponseWriter, r *http.Request) {
+	var request SignOutOtherSessionsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SignOutOtherSessions(ctx, request.(SignOutOtherSessionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SignOutOtherSessions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SignOutOtherSessionsResponseObject); ok {
+		if err := validResponse.VisitSignOutOtherSessionsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

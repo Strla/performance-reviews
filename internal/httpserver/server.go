@@ -2,6 +2,7 @@
 package httpserver
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -26,8 +27,9 @@ const (
 
 // Config is what the root handler serves.
 type Config struct {
-	// AppURL is the address people open the app at. Over HTTPS every response asks browsers to use HTTPS only
-	// (HSTS), and the cross-origin check trusts its origin, also behind a proxy that changes the Host header.
+	// AppURL is the address people open the app at; it is required. Over HTTPS every response asks browsers to
+	// use HTTPS only (HSTS); the cross-origin check trusts its origin, also behind a proxy that changes the Host
+	// header; and passkeys belong to its host name.
 	AppURL *url.URL
 	// Database answers the health check.
 	Database api.Pinger
@@ -45,6 +47,9 @@ type Config struct {
 
 // New returns the app's root handler: the API under /api/ and the frontend everywhere else.
 func New(config Config) (http.Handler, error) {
+	if config.AppURL == nil {
+		return nil, errors.New("the app's address (AppURL) is required")
+	}
 	logger := config.Logger
 
 	crossOrigin, err := newCrossOriginCheck(logger, config.AppURL)
@@ -52,13 +57,9 @@ func New(config Config) (http.Handler, error) {
 		return nil, fmt.Errorf("set up the cross-origin check: %w", err)
 	}
 
-	// Passkeys need the address people open the app at; tests that serve no passkeys leave it out.
-	var passkeys *passkey.RelyingParty
-	if config.AppURL != nil {
-		passkeys, err = passkey.NewRelyingParty(config.AppURL)
-		if err != nil {
-			return nil, err
-		}
+	passkeys, err := passkey.NewRelyingParty(config.AppURL)
+	if err != nil {
+		return nil, err
 	}
 
 	apiMux := http.NewServeMux()
@@ -87,8 +88,7 @@ func New(config Config) (http.Handler, error) {
 	root.Handle("/api/", crossOrigin(apiRoutes(apiMux)))
 	root.Handle("/", site)
 
-	https := config.AppURL != nil && config.AppURL.Scheme == "https"
-	return withMiddleware(logger, https, root), nil
+	return withMiddleware(logger, config.AppURL.Scheme == "https", root), nil
 }
 
 // withMiddleware wraps every response. The body limit wraps net/http's own ResponseWriter, so an oversized

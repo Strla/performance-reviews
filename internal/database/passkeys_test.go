@@ -2,6 +2,7 @@ package database
 
 import (
 	"bytes"
+	"context"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -61,7 +62,7 @@ func TestPasskeysAsAPI(t *testing.T) {
 		var handle []byte
 		err := as(session, func(q *db.Queries) error {
 			var err error
-			handle, err = q.EnsurePasskeyUser(ctx, newHash())
+			handle, err = ensurePasskeyUser(ctx, q)
 			return err
 		})
 		if err != nil {
@@ -90,11 +91,55 @@ func TestPasskeysAsAPI(t *testing.T) {
 		}
 
 		err := store.Anonymous(ctx, pgx.ReadWrite, func(q *db.Queries) error {
-			_, err := q.EnsurePasskeyUser(ctx, newHash())
+			_, err := ensurePasskeyUser(ctx, q)
 			return err
 		})
 		if !errors.Is(err, pgx.ErrNoRows) {
 			t.Errorf("without a session: err = %v, want no rows", err)
+		}
+	})
+
+	t.Run("two first registrations at once get the same user handle", func(t *testing.T) {
+		carlos := createPerson(t, database.Owner, organizationID, "carlos@example.com")
+		first, second := startSession(t, database.Owner, carlos.ID), startSession(t, database.Owner, carlos.ID)
+
+		// The first stores a handle and holds its transaction open; the second waits for it, then must read
+		// the handle the first stored rather than come back empty.
+		firstTx, err := database.API.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = firstTx.Rollback(ctx) }()
+		if _, err := firstTx.Exec(ctx, "SELECT set_config('app.session_token_hash', $1, true)", hex.EncodeToString(first)); err != nil {
+			t.Fatal(err)
+		}
+		firstHandle, err := ensurePasskeyUser(ctx, db.New(database.API).WithTx(firstTx))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		secondHandle := make(chan []byte, 1)
+		secondErr := make(chan error, 1)
+		go func() {
+			var handle []byte
+			err := as(second, func(q *db.Queries) error {
+				var err error
+				handle, err = ensurePasskeyUser(ctx, q)
+				return err
+			})
+			secondHandle <- handle
+			secondErr <- err
+		}()
+
+		waitForLockWait(t, database)
+		if err := firstTx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-secondErr; err != nil {
+			t.Fatalf("second registration: %v", err)
+		}
+		if handle := <-secondHandle; !bytes.Equal(handle, firstHandle) {
+			t.Errorf("second handle %x, want the first's %x", handle, firstHandle)
 		}
 	})
 
@@ -172,8 +217,14 @@ func TestPasskeysAsAPI(t *testing.T) {
 	t.Run("a credential is registered once, for anyone", func(t *testing.T) {
 		duplicate := newPasskey("Copy", false)
 		duplicate.CredentialID = boParams.CredentialID
-		_, err := create(anaSession, duplicate)
-		wantPgError(t, err, "23505", "passkeys_credential_id_key")
+		if _, err := create(anaSession, duplicate); !errors.Is(err, pgx.ErrNoRows) {
+			t.Errorf("err = %v, want no rows", err)
+		}
+
+		var count int
+		if err := database.Owner.QueryRow(ctx, "SELECT count(*) FROM passkeys WHERE credential_id = $1", boParams.CredentialID).Scan(&count); err != nil || count != 1 {
+			t.Errorf("%d passkeys with Bo's credential (%v), want 1", count, err)
+		}
 	})
 
 	t.Run("no more than the most passkeys allowed", func(t *testing.T) {
@@ -241,6 +292,29 @@ func TestPasskeysAsAPI(t *testing.T) {
 		}
 	})
 
+	t.Run("deactivating a person ends their open registrations", func(t *testing.T) {
+		err := as(boSession, func(q *db.Queries) error {
+			_, err := q.BeginPasskeyRegistration(ctx, []byte("{}"))
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'deactivated' WHERE id = $1", bo.ID); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'active' WHERE id = $1", bo.ID); err != nil {
+				t.Error(err)
+			}
+		}()
+
+		var open int
+		if err := database.Owner.QueryRow(ctx, "SELECT count(*) FROM passkey_ceremonies WHERE person_id = $1", bo.ID).Scan(&open); err != nil || open != 0 {
+			t.Errorf("%d open registrations (%v), want none", open, err)
+		}
+	})
+
 	t.Run("app_api cannot sign anyone in with a passkey", func(t *testing.T) {
 		statements := []string{
 			"SELECT count(*) FROM passkey_ceremonies",
@@ -277,7 +351,7 @@ func TestPasskeySignInAsAuth(t *testing.T) {
 		var handle []byte
 		err := store.AsSession(ctx, startSession(t, database.Owner, personID), pgx.ReadWrite, func(q *db.Queries) error {
 			var err error
-			if handle, err = q.EnsurePasskeyUser(ctx, newHash()); err != nil {
+			if handle, err = ensurePasskeyUser(ctx, q); err != nil {
 				return err
 			}
 			_, err = q.CreatePasskey(ctx, params)
@@ -526,5 +600,65 @@ func TestPasskeyMigrationNeedsTheAuthRole(t *testing.T) {
 
 	if err := CheckAuthRole(ctx, databasetest.Open(t, database.RoleURL(t, "app_auth"))); err != nil {
 		t.Errorf("app_auth after the bootstrap script: %v", err)
+	}
+}
+
+// ensurePasskeyUser stores a user handle for the current person unless they have one, and returns theirs, as
+// the API does.
+func ensurePasskeyUser(ctx context.Context, q *db.Queries) ([]byte, error) {
+	if err := q.CreatePasskeyUser(ctx, newHash()); err != nil {
+		return nil, err
+	}
+
+	return q.GetPasskeyUserHandle(ctx)
+}
+
+func TestEndOtherSessions(t *testing.T) {
+	t.Parallel()
+	database := migrated(t)
+	ctx := t.Context()
+	store := NewStore(database.API)
+
+	organizationID := createOrganization(t, database.Owner, "Example")
+	ana := createPerson(t, database.Owner, organizationID, "ana@example.com")
+	bo := createPerson(t, database.Owner, organizationID, "bo@example.com")
+	anaHere, anaLaptop, anaPhone := startSession(t, database.Owner, ana.ID), startSession(t, database.Owner, ana.ID), startSession(t, database.Owner, ana.ID)
+	boSession := startSession(t, database.Owner, bo.ID)
+
+	endOthers := func(run func(context.Context, pgx.TxAccessMode, func(*db.Queries) error) error) (int64, error) {
+		var ended int64
+		err := run(ctx, pgx.ReadWrite, func(q *db.Queries) error {
+			var err error
+			ended, err = q.EndOtherSessions(ctx)
+			return err
+		})
+		return ended, err
+	}
+	asSession := func(session []byte) func(context.Context, pgx.TxAccessMode, func(*db.Queries) error) error {
+		return func(ctx context.Context, access pgx.TxAccessMode, fn func(*db.Queries) error) error {
+			return store.AsSession(ctx, session, access, fn)
+		}
+	}
+	alive := func(session []byte) bool {
+		t.Helper()
+
+		var exists bool
+		if err := database.Owner.QueryRow(ctx, "SELECT EXISTS (SELECT FROM sessions WHERE token_hash = $1)", session).Scan(&exists); err != nil {
+			t.Fatal(err)
+		}
+		return exists
+	}
+
+	if ended, err := endOthers(store.Anonymous); err != nil || ended != 0 {
+		t.Errorf("without a session: ended %d (%v), want 0", ended, err)
+	}
+
+	ended, err := endOthers(asSession(anaHere))
+	if err != nil || ended != 2 {
+		t.Fatalf("ended %d (%v), want Ana's other 2", ended, err)
+	}
+	if !alive(anaHere) || alive(anaLaptop) || alive(anaPhone) || !alive(boSession) {
+		t.Errorf("sessions alive: Ana here %v, laptop %v, phone %v, Bo %v; want only Ana here and Bo",
+			alive(anaHere), alive(anaLaptop), alive(anaPhone), alive(boSession))
 	}
 }

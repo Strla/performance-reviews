@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/strla/performance-reviews/internal/auth"
 	"github.com/strla/performance-reviews/internal/database/db"
@@ -52,20 +51,18 @@ func (s *Server) StartPasskeySignIn(ctx context.Context, _ StartPasskeySignInReq
 	_, err = s.auth.BeginPasskeySignIn(ctx, db.BeginPasskeySignInParams{CeremonyHash: hash, SessionData: ceremony.State})
 	if errors.Is(err, pgx.ErrNoRows) {
 		s.logger.WarnContext(ctx, "too many passkey sign-ins are open; refusing new ones until some expire")
-		retry := busyRetrySeconds
 		return StartPasskeySignIn503ApplicationProblemPlusJSONResponse{
 			Body:    problem(http.StatusServiceUnavailable, "Too many passkey sign-ins are in progress. Try again in a minute."),
-			Headers: StartPasskeySignIn503ResponseHeaders{RetryAfter: &retry},
+			Headers: StartPasskeySignIn503ResponseHeaders{RetryAfter: new(busyRetrySeconds)},
 		}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("start a passkey sign-in: %w", err)
 	}
 
-	cookie := s.cookies.PasskeySignIn(token).String()
 	return StartPasskeySignIn200JSONResponse{
 		Body:    PasskeyOptions{PublicKey: ceremony.PublicKey},
-		Headers: StartPasskeySignIn200ResponseHeaders{SetCookie: &cookie},
+		Headers: StartPasskeySignIn200ResponseHeaders{SetCookie: new(s.cookies.PasskeySignIn(token).String())},
 	}, nil
 }
 
@@ -92,8 +89,10 @@ func (s *Server) SignInWithPasskey(ctx context.Context, request SignInWithPasske
 		return nil, fmt.Errorf("take the passkey sign-in: %w", err)
 	}
 
+	var known passkey.Stored
 	credential, err := s.passkeys.FinishSignIn(state, *request.Body, func(id []byte) (passkey.Stored, error) {
-		return s.findPasskey(ctx, id)
+		known, err = s.findPasskey(ctx, id)
+		return known, err
 	})
 	switch {
 	case errors.Is(err, passkey.ErrUnreadable):
@@ -131,15 +130,14 @@ func (s *Server) SignInWithPasskey(ctx context.Context, request SignInWithPasske
 		return nil, fmt.Errorf("start the passkey session: %w", err)
 	}
 
-	if credential.CloneWarning {
+	if credential.CloneWarning && !known.CloneWarning {
 		// The authenticator's signature counter went backwards: two copies of the passkey may exist. The
 		// sign-in still counts, as the WebAuthn specification leaves it to the site; passkeys that sync keep
-		// their counter at 0 and never warn.
+		// their counter at 0 and never warn. The warning stays on the passkey, so it is logged once.
 		s.logger.WarnContext(ctx, "passkey signature counter went backwards; the passkey may have been copied", "person_id", personID)
 	}
 
-	cookie := s.cookies.Session(token).String()
-	return SignInWithPasskey204Response{Headers: SignInWithPasskey204ResponseHeaders{SetCookie: &cookie}}, nil
+	return SignInWithPasskey204Response{Headers: SignInWithPasskey204ResponseHeaders{SetCookie: new(s.cookies.Session(token).String())}}, nil
 }
 
 // findPasskey returns the stored passkey with id, or passkey.ErrUnknownPasskey when no active person has it.
@@ -182,7 +180,7 @@ func (s *Server) StartPasskeyRegistration(ctx context.Context, _ StartPasskeyReg
 	var ceremony passkey.Ceremony
 	var full bool
 	err = s.store.AsSession(ctx, session.TokenHash, pgx.ReadWrite, func(q *db.Queries) error {
-		userHandle, err := q.EnsurePasskeyUser(ctx, passkey.NewUserHandle())
+		userHandle, err := ensurePasskeyUser(ctx, q)
 		if err != nil {
 			return err
 		}
@@ -238,7 +236,7 @@ func (s *Server) CreatePasskey(ctx context.Context, request CreatePasskeyRequest
 	}
 
 	var created db.CreatePasskeyRow
-	var gone, full bool
+	var gone, full, duplicate bool
 	var failed error
 	err = s.store.AsSession(ctx, session.TokenHash, pgx.ReadWrite, func(q *db.Queries) error {
 		state, err := q.TakePasskeyRegistration(ctx)
@@ -250,7 +248,7 @@ func (s *Server) CreatePasskey(ctx context.Context, request CreatePasskeyRequest
 			return err
 		}
 
-		userHandle, err := q.EnsurePasskeyUser(ctx, passkey.NewUserHandle())
+		userHandle, err := ensurePasskeyUser(ctx, q)
 		if err != nil {
 			return err
 		}
@@ -281,15 +279,20 @@ func (s *Server) CreatePasskey(ctx context.Context, request CreatePasskeyRequest
 			AttestationClientDataJson: credential.AttestationClientDataJSON,
 			MaxPasskeys:               maxPasskeys,
 		})
-		if errors.Is(err, pgx.ErrNoRows) {
-			full = true
-			return nil
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
 		}
-		return err
+
+		// Nothing was added: the person has as many passkeys as allowed, or the credential is registered
+		// already. Either way the transaction commits, so the registration is used up.
+		count, err := q.CountPasskeys(ctx)
+		if err != nil {
+			return err
+		}
+		full = count >= maxPasskeys
+		duplicate = !full
+		return nil
 	})
-	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.ConstraintName == "passkeys_credential_id_key" {
-		return CreatePasskey409ApplicationProblemPlusJSONResponse(problem(http.StatusConflict, alreadyRegisteredDetail)), nil
-	}
 
 	switch {
 	case err != nil:
@@ -304,6 +307,8 @@ func (s *Server) CreatePasskey(ctx context.Context, request CreatePasskeyRequest
 		return CreatePasskey403ApplicationProblemPlusJSONResponse(problem(http.StatusForbidden, notVerifiedDetail)), nil
 	case full:
 		return CreatePasskey409ApplicationProblemPlusJSONResponse(problem(http.StatusConflict, tooManyPasskeysDetail())), nil
+	case duplicate:
+		return CreatePasskey409ApplicationProblemPlusJSONResponse(problem(http.StatusConflict, alreadyRegisteredDetail)), nil
 	}
 
 	return CreatePasskey201JSONResponse(toPasskey(passkeyRow(created))), nil
@@ -365,7 +370,7 @@ func (s *Server) RenamePasskey(ctx context.Context, request RenamePasskeyRequest
 	return RenamePasskey200JSONResponse(toPasskey(passkeyRow(renamed))), nil
 }
 
-// DeletePasskey deletes one of the signed-in person's passkeys.
+// DeletePasskey deletes one of the signed-in person's passkeys and signs them out on every other device.
 func (s *Server) DeletePasskey(ctx context.Context, request DeletePasskeyRequestObject) (DeletePasskeyResponseObject, error) {
 	session, err := signedIn(ctx)
 	if err != nil {
@@ -373,7 +378,13 @@ func (s *Server) DeletePasskey(ctx context.Context, request DeletePasskeyRequest
 	}
 
 	err = s.store.AsSession(ctx, session.TokenHash, pgx.ReadWrite, func(q *db.Queries) error {
-		_, err := q.DeletePasskey(ctx, request.PasskeyId)
+		if _, err := q.DeletePasskey(ctx, request.PasskeyId); err != nil {
+			return err
+		}
+
+		// A device that signed in with the passkey must not stay signed in once the passkey is gone (OWASP
+		// ASVS 5.0, 7.4.3); this session stays.
+		_, err := q.EndOtherSessions(ctx)
 		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -422,4 +433,15 @@ func validatePasskeyName(name string) (string, string) {
 	}
 
 	return name, ""
+}
+
+// ensurePasskeyUser returns the current person's WebAuthn user handle, made on first use. Two statements, so the
+// second sees a handle that a concurrent first registration stored while the first waited for it; returns
+// pgx.ErrNoRows only without a current person.
+func ensurePasskeyUser(ctx context.Context, q *db.Queries) ([]byte, error) {
+	if err := q.CreatePasskeyUser(ctx, passkey.NewUserHandle()); err != nil {
+		return nil, err
+	}
+
+	return q.GetPasskeyUserHandle(ctx)
 }
