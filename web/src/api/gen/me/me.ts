@@ -60,9 +60,16 @@ export const getMe = async (options?: RequestInit): Promise<MeOutput> => {
   if (!res.ok) {
     const err: globalThis.Error & { info?: Me; status?: number } =
       new globalThis.Error();
-    const data: Me = body ? JSON.parse(body) : {};
-    err.info = data;
     err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, "cause", {
+        value: cause,
+        configurable: true,
+        writable: true,
+      });
+    }
     throw err;
   }
   const parsedBody = body
@@ -70,7 +77,8 @@ export const getMe = async (options?: RequestInit): Promise<MeOutput> => {
       ? JSON.parse(body)
       : body
     : {};
-  const data = contentType.includes("json") ? Me.parse(parsedBody) : parsedBody;
+  const data =
+    res.ok && contentType.includes("json") ? Me.parse(parsedBody) : parsedBody;
   return data;
 };
 

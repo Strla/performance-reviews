@@ -1,8 +1,23 @@
+# The project name gives the volume its name (performance-reviews_db-data), whatever the folder is called.
+# COMPOSE_PROJECT_NAME and -p still override it, as `make e2e` does.
+name: performance-reviews
+
+# Docker's local log driver rotates and compresses the logs (20 MB x 5 files per container); the default
+# json-file driver keeps them all.
+x-logging: &logging
+  driver: local
+
 services:
   app:
-    image: performance-reviews:local
-    build: .
+    # `make e2e` builds its own image, so a branch under test never replaces the image this stack runs.
+    image: ${APP_IMAGE:-performance-reviews:local}
+    build:
+      context: .
+      # Pull newer base images on every build: the binary is static, so Go's security fixes arrive only with
+      # a newer golang image, and the runtime image's with a newer distroless one.
+      pull: true
     restart: unless-stopped
+    logging: *logging
     environment:
       APP_URL: ${APP_URL:-http://localhost:8080}
       DATABASE_URL: postgres://app_api:${APP_DB_API_PASSWORD}@db:5432/app?sslmode=disable
@@ -26,10 +41,11 @@ services:
   # Runs the migrations as the table owner and exits, so the server never holds the owner's password.
   # The admin commands run here too: docker compose run --rm migrate admin login-link <email>
   migrate:
-    image: performance-reviews:local
+    image: ${APP_IMAGE:-performance-reviews:local}
     # The app service builds this image; never try to pull it from a registry.
     pull_policy: never
     command: ["migrate"]
+    logging: *logging
     environment:
       APP_URL: ${APP_URL:-http://localhost:8080}
       DATABASE_OWNER_URL: postgres://app_owner:${APP_DB_OWNER_PASSWORD}@db:5432/app?sslmode=disable
@@ -40,6 +56,7 @@ services:
   db:
     image: postgres:19-alpine
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example)}
       POSTGRES_DB: app

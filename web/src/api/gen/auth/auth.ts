@@ -84,9 +84,16 @@ export const completeSetup = async (
   if (!res.ok) {
     const err: globalThis.Error & { info?: void; status?: number } =
       new globalThis.Error();
-    const data: void = body ? JSON.parse(body) : {};
-    err.info = data;
     err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, "cause", {
+        value: cause,
+        configurable: true,
+        writable: true,
+      });
+    }
     throw err;
   }
   const data: void = body ? JSON.parse(body) : undefined;
@@ -201,9 +208,16 @@ export const signInWithLink = async (
   if (!res.ok) {
     const err: globalThis.Error & { info?: void; status?: number } =
       new globalThis.Error();
-    const data: void = body ? JSON.parse(body) : {};
-    err.info = data;
     err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, "cause", {
+        value: cause,
+        configurable: true,
+        writable: true,
+      });
+    }
     throw err;
   }
   const data: void = body ? JSON.parse(body) : undefined;
@@ -310,9 +324,16 @@ export const signOut = async (options?: RequestInit): Promise<void> => {
   if (!res.ok) {
     const err: globalThis.Error & { info?: void; status?: number } =
       new globalThis.Error();
-    const data: void = body ? JSON.parse(body) : {};
-    err.info = data;
     err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, "cause", {
+        value: cause,
+        configurable: true,
+        writable: true,
+      });
+    }
     throw err;
   }
   const data: void = body ? JSON.parse(body) : undefined;

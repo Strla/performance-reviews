@@ -5,6 +5,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # By default Dependabot updates only direct requirements. The tools go.mod lists under `tool`, oapi-codegen and
+    # govulncheck, are marked indirect, so they are named here.
+    allow:
+      - dependency-type: direct
+      - dependency-name: github.com/oapi-codegen/oapi-codegen/v2
+      - dependency-name: golang.org/x/vuln
     groups:
       go-dependencies:
         patterns: ["*"]
@@ -13,6 +19,9 @@ updates:
     directory: /tools
     schedule:
       interval: weekly
+    # Every requirement here is indirect: the module exists only to run sqlc and actionlint.
+    allow:
+      - dependency-type: all
     groups:
       tools:
         patterns: ["*"]

@@ -27,14 +27,18 @@ test:
 	go test -race ./...
 	cd web && pnpm test
 
-# The end-to-end tests set up an organization, so they run against a throwaway stack with its own name, ports
-# and volume, never the development database. The stack is removed afterwards, also when a test fails.
-E2E_ENV := COMPOSE_PROJECT_NAME=performance-reviews-e2e APP_PORT=18080 APP_URL=http://localhost:18080 DB_PORT=55433
+# The end-to-end tests set up an organization, so they run against a throwaway stack with its own name, image,
+# ports and volume, never the development stack. The stack is removed afterwards, also when a test fails, after
+# printing its logs.
+E2E_ENV := COMPOSE_PROJECT_NAME=performance-reviews-e2e APP_IMAGE=performance-reviews-e2e:local \
+	APP_PORT=18080 APP_URL=http://localhost:18080 DB_PORT=55433
 
 e2e:
 	$(E2E_ENV) docker compose up --build --detach --wait --wait-timeout 120 && \
 		(cd web && $(E2E_ENV) E2E_BASE_URL=http://localhost:18080 pnpm test:e2e); \
-		status=$$?; $(E2E_ENV) docker compose down --volumes; exit $$status
+		status=$$?; \
+		if [ $$status -ne 0 ]; then $(E2E_ENV) docker compose logs --no-color --tail 100; fi; \
+		$(E2E_ENV) docker compose down --volumes; exit $$status
 
 lint: actionlint check-versions
 	golangci-lint run
