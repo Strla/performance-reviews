@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { getMe } from '@/api/gen/me/me.ts'
 import { errorMessage, statusOf } from './errors'
 
 // Returns the key, so the test checks which message was chosen.
@@ -38,5 +39,23 @@ describe('statusOf', () => {
     expect(statusOf(apiError(404))).toBe(404)
     expect(statusOf(new TypeError('Failed to fetch'))).toBeUndefined()
     expect(statusOf(null)).toBeUndefined()
+  })
+})
+
+describe('an error page from a proxy', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps its status, so it reads as a server error and not as an unreachable server', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async () => new Response('<html><body>502 Bad Gateway</body></html>', { status: 502, headers: { 'Content-Type': 'text/html' } })),
+    )
+
+    const error = await getMe().catch((thrown: unknown) => thrown)
+
+    expect(statusOf(error)).toBe(502)
+    expect(errorMessage(t, error)).toBe('errors.server')
   })
 })

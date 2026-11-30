@@ -1,10 +1,17 @@
-.git
-tools
-bin
-.env
+# An allowlist: the image build sees only what it needs, so local files such as .env, editor settings and notes
+# never enter the build context or its cache.
+*
+!go.mod
+!go.sum
+!cmd/
+!internal/
+!web/
+
+# Inside web/, leave out what pnpm, the build and the tests produce.
 web/node_modules
 web/dist
 web/*.tsbuildinfo
+web/.tanstack
+web/.vitest
 web/playwright-report
 web/test-results
-web/.vitest

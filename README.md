@@ -59,11 +59,11 @@ cp -n .env.example .env
 docker compose up --build
 ```
 
-Open http://localhost:8080. The page reports whether the API and the database are healthy. `cp -n` never overwrites an existing `.env`.
+The app runs at http://localhost:8080; to publish it on another port, set `APP_PORT` in `.env` and `APP_URL` to match, such as `APP_PORT=8081` and `APP_URL=http://localhost:8081`. `cp -n` never overwrites an existing `.env`.
 
 While there is no organization, the app logs a setup link that creates the organization and its first admin; open it to set up and sign in. It works once and for an hour. `docker compose logs app` shows it, and `docker compose run --rm migrate admin setup-link` prints a new one. For anything beyond trying it out, replace the passwords in `.env` with your own (`openssl rand -hex 24`) before the first start: they go into connection URLs, so keep them to letters and digits, because characters such as `@ / # % $` break the URLs or compose's variable substitution.
 
-To update, pull the new code and run `docker compose up --build` again; the `migrate` service applies any new migrations before the app starts. `docker compose pull --ignore-buildable` fetches a newer Postgres image without trying to pull the app's image, which is built locally.
+To update, pull the new code and run `docker compose up --build` again. The build also pulls newer base images, which carry Go's and the runtime image's security fixes, and the `migrate` service applies any new migrations before the app starts. Compose names the project `performance-reviews` whatever the folder is called, so the data stays in the volume `performance-reviews_db-data`; container logs rotate at 5 files of 20 MB each. `docker compose pull --ignore-buildable` fetches a newer Postgres image without trying to pull the app's image, which is built locally.
 
 ## Serving it to other people
 
@@ -118,11 +118,12 @@ For example AWS RDS, Cloud SQL or Azure, where there is no superuser. It needs P
    (set -a; . ./bootstrap.env; set +a; psql -h db.example.com -U admin -d app -f deploy/postgres/bootstrap.sql)
    ```
 
-3. Run the image without compose's database, with the URLs in env files:
+3. Build the image, then run it without compose's database, with the URLs in env files:
 
    ```bash
+   docker build --pull -t performance-reviews:local .
    docker run --rm --env-file migrate.env performance-reviews:local migrate
-   docker run -d -p 127.0.0.1:8080:8080 --env-file app.env performance-reviews:local
+   docker run -d --restart unless-stopped --log-driver local -p 127.0.0.1:8080:8080 --env-file app.env performance-reviews:local
    ```
 
    `migrate.env` holds `DATABASE_OWNER_URL` (as `app_owner`) and `app.env` holds `DATABASE_URL` (as `app_api`); both hold `APP_URL`. The admin commands use `migrate.env`: `docker run --rm --env-file migrate.env performance-reviews:local admin setup-link`.
@@ -148,7 +149,7 @@ make web                                  # build the frontend into web/dist
 docker compose up db -d                   # start Postgres only, on 127.0.0.1:55432 (DB_PORT in .env)
 set -a && . ./.env && set +a
 go run ./cmd/performance-reviews migrate  # as app_owner
-go run ./cmd/performance-reviews serve    # as app_api; API and frontend on :8080
+go run ./cmd/performance-reviews serve    # as app_api; API and frontend on 127.0.0.1:8080
 ```
 
 For frontend work, run `pnpm dev` in `web/`; Vite proxies `/api` to the Go server on port 8080. Sign-in links point at `APP_URL`, so to sign in through Vite's port, replace `localhost:8080` in the link with `localhost:5173`.
@@ -162,7 +163,7 @@ sqlc reads the migrations as its schema and parses them with the PostgreSQL 17 g
 | Command | What it does |
 | --- | --- |
 | `make test` | Go tests with the race detector, then the frontend tests; database tests start Postgres in Docker, and without Docker they are skipped (in CI they fail) |
-| `make e2e` | builds the image and runs the end-to-end tests against a throwaway stack (project `performance-reviews-e2e`, port 18080), removed afterwards; your development database is never touched |
+| `make e2e` | builds its own image (`performance-reviews-e2e:local`) and runs the end-to-end tests against a throwaway stack (project `performance-reviews-e2e`, port 18080), removed afterwards, with the stack's logs printed when a test fails; the development stack's image and database are never touched |
 | `make lint` | golangci-lint, actionlint, `make check-versions` (Node, Go, pnpm and Postgres versions agree across files) and oxlint |
 | `make vuln` | govulncheck |
 | `make generate` | regenerate the Go server code and the TypeScript client after editing `api/openapi.yaml`, and the query code after editing a migration or a query in `internal/database/queries/` (run `make web` once first) |
