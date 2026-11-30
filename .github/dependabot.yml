@@ -22,6 +22,16 @@ updates:
     # Every requirement here is indirect: the module exists only to run sqlc and actionlint.
     allow:
       - dependency-type: all
+    ignore:
+      # Only actionlint requires it, and actionlint v1.7.12 builds only against v4.0.0-rc.3: rc.4 and every later
+      # version, v4.0.0 included, removed yaml.ParserError. Remove once an actionlint release requires a newer version.
+      - dependency-name: go.yaml.in/yaml/v4
+      # v0.32.0 moved the module to cel.dev/cel-go, but sqlc imports the old path; v0.31.0 keeps govulncheck clean.
+      - dependency-name: github.com/google/cel-go
+        versions: [">= 0.32.0"]
+      # The module has no tagged versions; Dependabot looks up github.com/pingcap/tidb's tags instead and fails.
+      # sqlc sets its version.
+      - dependency-name: github.com/pingcap/tidb/pkg/parser
     groups:
       tools:
         patterns: ["*"]
