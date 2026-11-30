@@ -1,5 +1,5 @@
 // Package auth holds the parts of signing in that do not touch the database: random tokens and their hashes,
-// sign-in links, the session cookie, and the session a request carries in its context.
+// sign-in links, the session and passkey sign-in cookies, and what a request carries of them in its context.
 package auth
 
 import (
@@ -50,21 +50,27 @@ func link(appURL *url.URL, page, token string) string {
 	return u.String()
 }
 
-// Cookies makes the session cookie for the address the app is served at.
+// PasskeySignInLifetime is how long the cookie of a passkey sign-in lasts, as long as the sign-in itself.
+const PasskeySignInLifetime = 5 * time.Minute
+
+// Cookies makes the session cookie, and the cookie that ties a passkey sign-in to a browser, for the address
+// the app is served at.
 type Cookies struct {
-	name   string
-	secure bool
+	name         string
+	ceremonyName string
+	secure       bool
 }
 
-// NewCookies returns the session cookie settings for appURL. Over HTTPS the cookie is named "__Host-session",
-// which browsers accept only with Secure, Path=/ and no Domain, so no other host can set or overwrite it. On
-// http://localhost it is a plain "session" cookie without Secure, since Safari drops Secure cookies there.
+// NewCookies returns the cookie settings for appURL. Over HTTPS the cookies are named "__Host-session" and
+// "__Host-passkey", which browsers accept only with Secure, Path=/ and no Domain, so no other host can set or
+// overwrite them. On http://localhost they are plain "session" and "passkey" cookies without Secure, since
+// Safari drops Secure cookies there.
 func NewCookies(appURL *url.URL) Cookies {
 	if appURL.Scheme == "https" {
-		return Cookies{name: "__Host-session", secure: true}
+		return Cookies{name: "__Host-session", ceremonyName: "__Host-passkey", secure: true}
 	}
 
-	return Cookies{name: "session"}
+	return Cookies{name: "session", ceremonyName: "passkey"}
 }
 
 // Name returns the session cookie's name.
@@ -74,17 +80,32 @@ func (c Cookies) Name() string {
 
 // Session returns a cookie that holds token for as long as a session can last.
 func (c Cookies) Session(token string) *http.Cookie {
-	return c.cookie(token, int(SessionLifetime/time.Second))
+	return c.cookie(c.name, token, int(SessionLifetime/time.Second))
 }
 
 // Removal returns a cookie that makes the browser delete the session cookie.
 func (c Cookies) Removal() *http.Cookie {
-	return c.cookie("", -1)
+	return c.cookie(c.name, "", -1)
 }
 
 // Token returns the session token the request carries, if any.
 func (c Cookies) Token(r *http.Request) (string, bool) {
-	cookie, err := r.Cookie(c.name)
+	return value(r, c.name)
+}
+
+// PasskeySignIn returns a cookie that holds the token of a passkey sign-in for as long as the sign-in lasts, so
+// it can be finished only in the browser that started it.
+func (c Cookies) PasskeySignIn(token string) *http.Cookie {
+	return c.cookie(c.ceremonyName, token, int(PasskeySignInLifetime/time.Second))
+}
+
+// PasskeySignInToken returns the passkey sign-in token the request carries, if any.
+func (c Cookies) PasskeySignInToken(r *http.Request) (string, bool) {
+	return value(r, c.ceremonyName)
+}
+
+func value(r *http.Request, name string) (string, bool) {
+	cookie, err := r.Cookie(name)
 	if err != nil || cookie.Value == "" {
 		return "", false
 	}
@@ -94,10 +115,10 @@ func (c Cookies) Token(r *http.Request) (string, bool) {
 
 // cookie is SameSite=Strict: browsers send it only with requests that start on the app's own pages, never
 // with a request another site starts, which is the first defence against cross-site request forgery.
-func (c Cookies) cookie(value string, maxAge int) *http.Cookie {
+func (c Cookies) cookie(name, value string, maxAge int) *http.Cookie {
 	//nolint:gosec // G124: Secure is off only for http://localhost (see NewCookies); config refuses other http.
 	return &http.Cookie{
-		Name:     c.name,
+		Name:     name,
 		Value:    value,
 		Path:     "/",
 		MaxAge:   maxAge,
@@ -115,7 +136,10 @@ type Session struct {
 	PersonID uuid.UUID
 }
 
-type sessionKey struct{}
+type (
+	sessionKey       struct{}
+	passkeySignInKey struct{}
+)
 
 // WithSession returns a context that carries session.
 func WithSession(ctx context.Context, session Session) context.Context {
@@ -126,4 +150,15 @@ func WithSession(ctx context.Context, session Session) context.Context {
 func SessionFrom(ctx context.Context) (Session, bool) {
 	session, ok := ctx.Value(sessionKey{}).(Session)
 	return session, ok
+}
+
+// WithPasskeySignIn returns a context that carries the token hash of the request's passkey sign-in cookie.
+func WithPasskeySignIn(ctx context.Context, tokenHash []byte) context.Context {
+	return context.WithValue(ctx, passkeySignInKey{}, tokenHash)
+}
+
+// PasskeySignInFrom returns the token hash of the passkey sign-in in ctx, if any.
+func PasskeySignInFrom(ctx context.Context) ([]byte, bool) {
+	tokenHash, ok := ctx.Value(passkeySignInKey{}).([]byte)
+	return tokenHash, ok
 }

@@ -19,9 +19,10 @@ const (
 const SessionChallenge = `Cookie realm="api"`
 
 const (
-	maxTokenLength = 64
-	maxNameLength  = 200
-	maxEmailLength = 254
+	maxTokenLength       = 64
+	maxNameLength        = 200
+	maxEmailLength       = 254
+	maxPasskeyNameLength = 100
 
 	badLinkDetail = "The link's token is missing or too long; open the link again."
 )
@@ -63,7 +64,11 @@ func validToken(token string) bool {
 }
 
 func validLength(name string) bool {
-	return name != "" && utf8.RuneCountInString(name) <= maxNameLength
+	return validLengthUpTo(name, maxNameLength)
+}
+
+func validLengthUpTo(text string, limit int) bool {
+	return text != "" && utf8.RuneCountInString(text) <= limit
 }
 
 // readable reports whether text is free of control characters, such as NUL, which Postgres cannot store, or

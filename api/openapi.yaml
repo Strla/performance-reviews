@@ -15,6 +15,8 @@ tags:
     description: Signing in and out
   - name: me
     description: The signed-in person
+  - name: passkeys
+    description: Signing in with passkeys, and the signed-in person's passkeys
 paths:
   /api/health:
     get:
@@ -124,6 +126,78 @@ paths:
                 type: string
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /api/auth/passkey/options:
+    post:
+      operationId: startPasskeySignIn
+      summary: Start signing in with a passkey
+      description: >-
+        Returns the options to pass to navigator.credentials.get() (after
+        PublicKeyCredential.parseRequestOptionsFromJSON) and sets a cookie that ties the sign-in to this browser
+        for 5 minutes. The browser lets the person pick any passkey they have for this app.
+      tags:
+        - passkeys
+      security: []
+      responses:
+        "200":
+          description: The sign-in has started
+          headers:
+            Set-Cookie:
+              description: The cookie that ties the sign-in to this browser
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasskeyOptions"
+        "503":
+          description: Too many passkey sign-ins are open; try again shortly
+          headers:
+            Retry-After:
+              description: Seconds to wait before trying again
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /api/auth/passkey:
+    post:
+      operationId: signInWithPasskey
+      summary: Sign in with a passkey
+      description: >-
+        Finishes the sign-in that startPasskeySignIn started in this browser. Each sign-in can be finished once,
+        whether or not it succeeds.
+      tags:
+        - passkeys
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasskeyAssertion"
+      responses:
+        "204":
+          description: Signed in
+          headers:
+            Set-Cookie:
+              description: The new session cookie
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          description: >-
+            The passkey could not be verified, is not registered here or belongs to a deactivated person, or the
+            sign-in expired or was not started in this browser
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
   /api/me:
     get:
       operationId: getMe
@@ -139,6 +213,141 @@ paths:
                 $ref: "#/components/schemas/Me"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /api/me/passkeys:
+    get:
+      operationId: listPasskeys
+      summary: List the signed-in person's passkeys
+      tags:
+        - passkeys
+      responses:
+        "200":
+          description: The passkeys, oldest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Passkey"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+    post:
+      operationId: createPasskey
+      summary: Add the passkey the browser created
+      description: >-
+        Finishes what startPasskeyRegistration started in this session. Each registration can be finished once,
+        whether or not it succeeds.
+      tags:
+        - passkeys
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewPasskey"
+      responses:
+        "201":
+          description: The passkey was added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Passkey"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The passkey could not be verified, or the registration expired or was not started in this session
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: The passkey is already registered, or the person has as many passkeys as allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /api/me/passkeys/options:
+    post:
+      operationId: startPasskeyRegistration
+      summary: Start adding a passkey
+      description: >-
+        Returns the options to pass to navigator.credentials.create() (after
+        PublicKeyCredential.parseCreationOptionsFromJSON). The registration lasts 5 minutes; starting another
+        one in the same session replaces it.
+      tags:
+        - passkeys
+      responses:
+        "200":
+          description: The registration has started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasskeyOptions"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: The person has as many passkeys as allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /api/me/passkeys/{passkeyId}:
+    parameters:
+      - name: passkeyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      operationId: renamePasskey
+      summary: Rename one of the signed-in person's passkeys
+      tags:
+        - passkeys
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasskeyChange"
+      responses:
+        "200":
+          description: The renamed passkey
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Passkey"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+    delete:
+      operationId: deletePasskey
+      summary: Delete one of the signed-in person's passkeys
+      description: >-
+        The passkey stops working here at once; the person's passkey manager keeps it until they remove it there.
+      tags:
+        - passkeys
+      responses:
+        "204":
+          description: The passkey was deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
         default:
           $ref: "#/components/responses/UnexpectedError"
 components:
@@ -170,6 +379,12 @@ components:
           description: Removes a session cookie whose session has ended
           schema:
             type: string
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotFound:
+      description: There is no such resource, or the signed-in person may not see it
       content:
         application/problem+json:
           schema:
@@ -285,3 +500,106 @@ components:
             - member
         organizationName:
           type: string
+    PasskeyOptions:
+      description: The options of a passkey ceremony, shaped like the browser's CredentialCreationOptions or CredentialRequestOptions.
+      type: object
+      required:
+        - publicKey
+      properties:
+        publicKey:
+          description: >-
+            A PublicKeyCredentialCreationOptionsJSON or PublicKeyCredentialRequestOptionsJSON (Web Authentication
+            Level 3), for PublicKeyCredential.parseCreationOptionsFromJSON or parseRequestOptionsFromJSON.
+          type: object
+          additionalProperties: true
+          x-go-type: json.RawMessage
+          x-go-type-import:
+            path: encoding/json
+    PasskeyAssertion:
+      description: An AuthenticationResponseJSON, as PublicKeyCredential.toJSON() returns it (Web Authentication Level 3).
+      type: object
+      required:
+        - id
+        - rawId
+        - type
+        - response
+      properties:
+        id:
+          type: string
+        rawId:
+          type: string
+        type:
+          type: string
+        response:
+          type: object
+          additionalProperties: true
+      additionalProperties: true
+      x-go-type: json.RawMessage
+      x-go-type-import:
+        path: encoding/json
+    NewPasskey:
+      type: object
+      required:
+        - credential
+      properties:
+        name:
+          description: What to call the passkey, such as the device or passkey manager it is in; "Passkey" when left out.
+          type: string
+          minLength: 1
+          maxLength: 100
+        credential:
+          description: A RegistrationResponseJSON, as PublicKeyCredential.toJSON() returns it (Web Authentication Level 3).
+          type: object
+          required:
+            - id
+            - rawId
+            - type
+            - response
+          properties:
+            id:
+              type: string
+            rawId:
+              type: string
+            type:
+              type: string
+            response:
+              type: object
+              additionalProperties: true
+          additionalProperties: true
+          x-go-type: json.RawMessage
+          x-go-type-import:
+            path: encoding/json
+    PasskeyChange:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+    Passkey:
+      type: object
+      required:
+        - id
+        - name
+        - synced
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        synced:
+          description: >-
+            Whether the passkey manager has backed the passkey up, so it can sync to the person's other devices.
+            A passkey that is not synced lives only on one device or security key.
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          description: When the passkey last signed in; left out until it has.
+          type: string
+          format: date-time

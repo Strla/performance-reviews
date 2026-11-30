@@ -16,8 +16,12 @@ import (
 	"github.com/pressly/goose/v3/lock"
 )
 
-// ownerRole is the role that owns the tables; the migrations grant privileges in its name.
-const ownerRole = "app_owner"
+// The roles the app connects as; the migrations grant privileges to them by name.
+const (
+	ownerRole   = "app_owner"
+	requestRole = "app_api"
+	authRole    = "app_auth"
+)
 
 //go:embed migrations/*.sql
 var migrationFiles embed.FS
@@ -42,6 +46,12 @@ var (
 
 // OpenRequestPool connects as the app_api role that serves requests.
 func OpenRequestPool(ctx context.Context, url string) (*pgxpool.Pool, error) {
+	return open(ctx, url, requestSettings)
+}
+
+// OpenAuthPool connects as the app_auth role that starts the session of a verified passkey sign-in. Its
+// steps are short single statements, so it gets the request pool's limits.
+func OpenAuthPool(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	return open(ctx, url, requestSettings)
 }
 
@@ -205,9 +215,22 @@ func hasPending(ctx context.Context, db *sql.DB, migrations fs.FS) (bool, error)
 	return provider.HasPending(ctx)
 }
 
-// CheckRequestRole returns an error if the pool's role could see or change more than its grants allow:
-// a superuser, a role that bypasses row-level security, a member of either, or a role that owns tables.
+// CheckRequestRole returns an error unless the pool connects as app_api, and as a role that can see and change
+// no more than its grants allow; see checkLimitedRole.
 func CheckRequestRole(ctx context.Context, pool *pgxpool.Pool) error {
+	return checkLimitedRole(ctx, pool, requestRole, "DATABASE_URL")
+}
+
+// CheckAuthRole returns an error unless the pool connects as app_auth, and as a role that can see and change no
+// more than its grants allow; see checkLimitedRole.
+func CheckAuthRole(ctx context.Context, pool *pgxpool.Pool) error {
+	return checkLimitedRole(ctx, pool, authRole, "DATABASE_AUTH_URL")
+}
+
+// checkLimitedRole returns an error if the pool's role is not want, or could see or change more than its
+// grants allow: a superuser, a role that bypasses row-level security, a member of either, or a role that owns
+// tables. setting names the URL to fix.
+func checkLimitedRole(ctx context.Context, pool *pgxpool.Pool, want, setting string) error {
 	var role string
 	var superuser, bypassesRLS, ownsTables bool
 
@@ -224,11 +247,13 @@ func CheckRequestRole(ctx context.Context, pool *pgxpool.Pool) error {
 
 	switch {
 	case superuser:
-		return fmt.Errorf("database role %q is or can become a superuser; DATABASE_URL must use the app_api role", role)
+		return fmt.Errorf("database role %q is or can become a superuser; %s must use the %s role", role, setting, want)
 	case bypassesRLS:
-		return fmt.Errorf("database role %q can bypass row-level security; DATABASE_URL must use the app_api role", role)
+		return fmt.Errorf("database role %q can bypass row-level security; %s must use the %s role", role, setting, want)
 	case ownsTables:
-		return fmt.Errorf("database role %q owns tables; DATABASE_URL must use the app_api role", role)
+		return fmt.Errorf("database role %q owns tables; %s must use the %s role", role, setting, want)
+	case role != want:
+		return fmt.Errorf("database role %q is not %s; %s must use the %s role", role, want, setting, want)
 	}
 
 	return nil

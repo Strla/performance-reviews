@@ -15,15 +15,20 @@ import (
 	"github.com/strla/performance-reviews/internal/database/db"
 )
 
-// sessions passes the session cookie of each API operation to the handler as an auth.Session. For operations
-// that need a signed-in person, those the contract does not exempt with "security: []", it first checks the
-// session in the database and answers 401 without one, and then asks the browser to drop a cookie whose
-// session has ended.
+// sessions passes the session cookie of each API operation to the handler as an auth.Session, and the passkey
+// sign-in cookie as its token's hash. For operations that need a signed-in person, those the contract does not
+// exempt with "security: []", it first checks the session in the database and answers 401 without one, and
+// then asks the browser to drop a cookie whose session has ended.
 func sessions(store *database.Store, cookies auth.Cookies, logger *slog.Logger) api.MiddlewareFunc {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := r.Context()
 			_, needsSession := ctx.Value(api.SessionScopes).([]string)
+
+			if token, ok := cookies.PasskeySignInToken(r); ok {
+				ctx = auth.WithPasskeySignIn(ctx, auth.HashToken(token))
+				r = r.WithContext(ctx)
+			}
 
 			token, ok := cookies.Token(r)
 			if !ok {

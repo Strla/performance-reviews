@@ -21,6 +21,7 @@ Self-hosted, open-source performance reviews, 1:1s, goals and feedback, installe
 - Migrations that are safe when several instances start at once (Postgres advisory lock), and that give up rather than queue behind a lock.
 - Separate database roles for migrations, requests and jobs, checked at startup, with time limits on every request; a `people` table; and sqlc-generated queries run one transaction per request.
 - Sign-in backend: first-admin setup with a one-time link that the server logs while there is no organization, sign-in links for recovery from an admin command, sessions in an HttpOnly, SameSite=Strict cookie (30 days at most, 7 days idle), sign-out, and `GET /api/me`. Only token hashes are stored. Requests that change data from another site's page are rejected.
+- Passkeys in the API (the pages come next): adding, listing, renaming and deleting your passkeys, and signing in with one without typing a user name. go-webauthn checks every response; each ceremony is stored on the server for 5 minutes and can be finished once. Only a separate database role, `app_auth`, may start the session of a passkey sign-in that the server verified, so injected SQL through the request role cannot sign in as anyone.
 - Setup and sign-in pages, and a signed-in shell with a sidebar, the account menu and light, dark or system themes; every string translatable, and status colours (on track, at risk, behind, recognition, inactive) as named theme tokens.
 - Row-level security on people and organizations. The database works out the current person from the session itself: the server passes the session's token hash, never a person's id, and the request role cannot read sessions or links, so injected SQL cannot pick whom to act as. It could still reuse the hash of the request it runs in, and a database that logs statements with their parameters records the hashes, so such logs need the same care as the database.
 - Security headers (strict Content-Security-Policy, nosniff, no referrer), read and write timeouts, body limits, JSON request logs.
@@ -63,7 +64,7 @@ The app runs at http://localhost:8080; to publish it on another port, set `APP_P
 
 While there is no organization, the app logs a setup link that creates the organization and its first admin; open it to set up and sign in. It works once and for an hour. `docker compose logs app` shows it, and `docker compose run --rm migrate admin setup-link` prints a new one. For anything beyond trying it out, replace the passwords in `.env` with your own (`openssl rand -hex 24`) before the first start: they go into connection URLs, so keep them to letters and digits, because characters such as `@ / # % $` break the URLs or compose's variable substitution.
 
-To update, pull the new code and run `docker compose up --build` again. The build also pulls newer base images, which carry Go's and the runtime image's security fixes, and the `migrate` service applies any new migrations before the app starts. Compose names the project `performance-reviews` whatever the folder is called, so the data stays in the volume `performance-reviews_db-data`; container logs rotate at 5 files of 20 MB each. `docker compose pull --ignore-buildable` fetches a newer Postgres image without trying to pull the app's image, which is built locally.
+To update, pull the new code and run `docker compose up --build` again; an install from before passkeys needs [one step first](#updating-an-install-from-before-passkeys). The build also pulls newer base images, which carry Go's and the runtime image's security fixes, and the `migrate` service applies any new migrations before the app starts. Compose names the project `performance-reviews` whatever the folder is called, so the data stays in the volume `performance-reviews_db-data`; container logs rotate at 5 files of 20 MB each. `docker compose pull --ignore-buildable` fetches a newer Postgres image without trying to pull the app's image, which is built locally.
 
 ## Serving it to other people
 
@@ -75,7 +76,9 @@ reviews.example.com {
 }
 ```
 
-Caddy needs a DNS record for the name pointing at the server, and ports 80 and 443 open. Set `APP_URL` in `.env` to the address people use, here `https://reviews.example.com`: sign-in links start with it, and over HTTPS the session cookie is a `Secure`, `__Host-` cookie, and every response tells browsers to use only HTTPS for a year (HSTS). The app refuses to start with an `http://` address other than localhost.
+Caddy needs a DNS record for the name pointing at the server, and ports 80 and 443 open. Set `APP_URL` in `.env` to the address people use, here `https://reviews.example.com`: sign-in links start with it, and over HTTPS the session cookie is a `Secure`, `__Host-` cookie, and every response tells browsers to use only HTTPS for a year (HSTS). The app refuses to start with an `http://` address other than localhost, and with an IP address, because browsers allow passkeys only for host names.
+
+Passkeys belong to `APP_URL`'s host name. Changing only the port or the scheme keeps them working; changing the host name, say from `reviews.example.com` to `people.example.com`, makes every passkey stop working, and people need a sign-in link to add new ones.
 
 ## Signing in
 
@@ -88,26 +91,28 @@ The admin commands run as `app_owner`, so a server running as `app_api` cannot m
 
 ## Database roles
 
-The app never connects as a superuser. [`deploy/postgres/bootstrap.sql`](deploy/postgres/bootstrap.sql) creates three roles, and compose runs it when it creates the database volume:
+The app never connects as a superuser. [`deploy/postgres/bootstrap.sql`](deploy/postgres/bootstrap.sql) creates four roles, and compose runs it when it creates the database volume:
 
 | Role | Used by | Can |
 | --- | --- | --- |
 | `app_owner` | the `migrate` command (`DATABASE_OWNER_URL`), run by the one-off `migrate` service | own the tables and change the schema |
 | `app_api` | the `serve` command (`DATABASE_URL`) | read and write only what each migration grants it, through row-level security; sessions and links only through database functions |
+| `app_auth` | the `serve` command (`DATABASE_AUTH_URL`), for passkey sign-ins only | start the session of a passkey sign-in that the server verified, through three database functions, and read the passkeys' public keys; nothing else |
 | `app_worker` | background jobs (planned) | the same, through its own grants |
 
-`migrate` refuses to run as any role but `app_owner`. `serve` refuses to start if its role is, or is a member of, a superuser or a role that bypasses row-level security, if it owns tables, or if a migration has not been applied. The app sets its session time limits itself when it connects; a setting in the database URL overrides one, written either as `&statement_timeout=30s` or as `&options=-c%20statement_timeout%3D30s`.
+`migrate` refuses to run as any role but `app_owner`. `serve` refuses to start if `DATABASE_URL` does not use `app_api` or `DATABASE_AUTH_URL` does not use `app_auth`, if either role is, or is a member of, a superuser or a role that bypasses row-level security, if it owns tables, or if a migration has not been applied. The app sets its session time limits itself when it connects; a setting in the database URL overrides one, written either as `&statement_timeout=30s` or as `&options=-c%20statement_timeout%3D30s`.
 
 ### Using your own Postgres
 
 For example AWS RDS, Cloud SQL or Azure, where there is no superuser. It needs PostgreSQL 18 or newer, and psql 15 or newer for the setup script.
 
-1. Put the admin's login in [`~/.pgpass`](https://www.postgresql.org/docs/current/libpq-pgpass.html) and the three role passwords in a file only you can read, so neither ends up in your shell history:
+1. Put the admin's login in [`~/.pgpass`](https://www.postgresql.org/docs/current/libpq-pgpass.html) and the four role passwords in a file only you can read, so neither ends up in your shell history:
 
    ```bash
    # bootstrap.env (chmod 600)
    APP_DB_OWNER_PASSWORD=...
    APP_DB_API_PASSWORD=...
+   APP_DB_AUTH_PASSWORD=...
    APP_DB_WORKER_PASSWORD=...
    ```
 
@@ -126,9 +131,24 @@ For example AWS RDS, Cloud SQL or Azure, where there is no superuser. It needs P
    docker run -d --restart unless-stopped --log-driver local -p 127.0.0.1:8080:8080 --env-file app.env performance-reviews:local
    ```
 
-   `migrate.env` holds `DATABASE_OWNER_URL` (as `app_owner`) and `app.env` holds `DATABASE_URL` (as `app_api`); both hold `APP_URL`. The admin commands use `migrate.env`: `docker run --rm --env-file migrate.env performance-reviews:local admin setup-link`.
+   `migrate.env` holds `DATABASE_OWNER_URL` (as `app_owner`) and `app.env` holds `DATABASE_URL` (as `app_api`) and `DATABASE_AUTH_URL` (as `app_auth`); both hold `APP_URL`. The admin commands use `migrate.env`: `docker run --rm --env-file migrate.env performance-reviews:local admin setup-link`.
 
 Managed Postgres usually requires TLS: RDS rejects unencrypted connections from PostgreSQL 15 on, so `sslmode=disable` from `.env.example` fails there. Use `sslmode=verify-full&sslrootcert=/certs/global-bundle.pem` and mount the provider's CA bundle into the container (`-v ./global-bundle.pem:/certs/global-bundle.pem:ro`); the image's own CA list does not include the RDS certificate authorities.
+
+### Updating an install from before passkeys
+
+Passkeys brought the `app_auth` role, which the setup script creates; until it exists, `migrate` stops with "the database role app_auth does not exist". The script is safe to run again, so add the role by running it once more:
+
+1. Add a password for the role to `.env`, as `.env.example` shows: `APP_DB_AUTH_PASSWORD=` followed by `openssl rand -hex 24`.
+2. Recreate the database container, so it gets the new password, and run the script in it; the data stays in its volume:
+
+   ```bash
+   docker compose up --detach --wait db
+   docker compose exec db psql -U postgres -d app -f /docker-entrypoint-initdb.d/10-bootstrap.sql
+   docker compose up --build
+   ```
+
+With your own Postgres, add `APP_DB_AUTH_PASSWORD` to `bootstrap.env`, run the script again as step 2 of "Using your own Postgres" does (without `CREATE DATABASE`), and add `DATABASE_AUTH_URL` to `app.env`.
 
 ### Upgrading an older compose volume
 
@@ -149,10 +169,10 @@ make web                                  # build the frontend into web/dist
 docker compose up db -d                   # start Postgres only, on 127.0.0.1:55432 (DB_PORT in .env)
 set -a && . ./.env && set +a
 go run ./cmd/performance-reviews migrate  # as app_owner
-go run ./cmd/performance-reviews serve    # as app_api; API and frontend on 127.0.0.1:8080
+go run ./cmd/performance-reviews serve    # as app_api and app_auth; API and frontend on 127.0.0.1:8080
 ```
 
-For frontend work, run `pnpm dev` in `web/`; Vite proxies `/api` to the Go server on port 8080. Sign-in links point at `APP_URL`, so to sign in through Vite's port, replace `localhost:8080` in the link with `localhost:5173`.
+For frontend work, run `pnpm dev` in `web/`; Vite proxies `/api` to the Go server on port 8080. Sign-in links point at `APP_URL`, so to sign in through Vite's port, replace `localhost:8080` in the link with `localhost:5173`. A passkey works only on the origin `APP_URL` names, so to try passkeys through Vite, start the server with `APP_URL=http://localhost:5173`.
 
 The frontend tests run in a real Chromium; install it once with `cd web && pnpm exec playwright install --only-shell chromium`.
 
@@ -169,7 +189,7 @@ sqlc reads the migrations as its schema and parses them with the PostgreSQL 17 g
 | `make generate` | regenerate the Go server code and the TypeScript client after editing `api/openapi.yaml`, and the query code after editing a migration or a query in `internal/database/queries/` (run `make web` once first) |
 | `make build` | frontend plus a static binary in `bin/` |
 
-The binary's commands are `migrate` (as `app_owner`), `serve` (as `app_api`, once migrations have run), `admin setup-link` and `admin login-link <email>` (as `app_owner`), and `healthcheck` (used by the container health check, since the image has no shell). `serve` and the admin commands need `APP_URL`.
+The binary's commands are `migrate` (as `app_owner`), `serve` (as `app_api`, and `app_auth` for passkey sign-ins, once migrations have run), `admin setup-link` and `admin login-link <email>` (as `app_owner`), and `healthcheck` (used by the container health check, since the image has no shell). `serve` and the admin commands need `APP_URL`.
 
 ## Frontend conventions
 
@@ -192,6 +212,7 @@ internal/database/databasetest/  a throwaway Postgres for tests, set up by the r
 internal/database/db/            generated query code (do not edit)
 internal/database/queries/       SQL queries for sqlc
 internal/httpserver/             routing, sessions, cross-origin checks, frontend serving, security headers, error responses, request logging
+internal/passkey/                WebAuthn ceremonies for passkeys, on go-webauthn
 tools/                           separate module for sqlc and actionlint
 web/                             React frontend, embedded into the binary
 web/e2e/                         end-to-end tests (Playwright)

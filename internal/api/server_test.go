@@ -7,8 +7,6 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
-
-	"github.com/strla/performance-reviews/internal/auth"
 )
 
 type fakeDatabase struct {
@@ -21,7 +19,7 @@ func (f fakeDatabase) Ping(context.Context) error {
 
 func TestGetHealthLogsWhyTheDatabaseIsUnreachable(t *testing.T) {
 	var logs bytes.Buffer
-	server := NewServer(fakeDatabase{err: errors.New("connection refused")}, nil, auth.Cookies{}, slog.New(slog.NewTextHandler(&logs, nil)))
+	server := NewServer(Config{Database: fakeDatabase{err: errors.New("connection refused")}, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
 
 	response, err := server.GetHealth(t.Context(), GetHealthRequestObject{})
 	if err != nil {

@@ -12,6 +12,8 @@ import (
 	"github.com/strla/performance-reviews/internal/api"
 	"github.com/strla/performance-reviews/internal/auth"
 	"github.com/strla/performance-reviews/internal/database"
+	"github.com/strla/performance-reviews/internal/database/db"
+	"github.com/strla/performance-reviews/internal/passkey"
 )
 
 // HealthPath is the API route that reports whether the server and its database are healthy.
@@ -31,6 +33,8 @@ type Config struct {
 	Database api.Pinger
 	// Store runs the API's queries.
 	Store *database.Store
+	// Auth runs the steps of a passkey sign-in as the app_auth role.
+	Auth *db.Queries
 	// Cookies makes the session cookie for the address the app is served at.
 	Cookies auth.Cookies
 	// Frontend is the built frontend.
@@ -48,8 +52,24 @@ func New(config Config) (http.Handler, error) {
 		return nil, fmt.Errorf("set up the cross-origin check: %w", err)
 	}
 
+	// Passkeys need the address people open the app at; tests that serve no passkeys leave it out.
+	var passkeys *passkey.RelyingParty
+	if config.AppURL != nil {
+		passkeys, err = passkey.NewRelyingParty(config.AppURL)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	apiMux := http.NewServeMux()
-	server := api.NewServer(config.Database, config.Store, config.Cookies, logger)
+	server := api.NewServer(api.Config{
+		Database: config.Database,
+		Store:    config.Store,
+		Auth:     config.Auth,
+		Passkeys: passkeys,
+		Cookies:  config.Cookies,
+		Logger:   logger,
+	})
 	strictHandler := api.NewStrictHandlerWithOptions(server, nil, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  badRequestHandler(logger),
 		ResponseErrorHandlerFunc: internalErrorHandler(logger),

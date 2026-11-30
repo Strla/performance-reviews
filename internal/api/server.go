@@ -14,6 +14,7 @@ import (
 	"github.com/strla/performance-reviews/internal/auth"
 	"github.com/strla/performance-reviews/internal/database"
 	"github.com/strla/performance-reviews/internal/database/db"
+	"github.com/strla/performance-reviews/internal/passkey"
 )
 
 const databasePingTimeout = 2 * time.Second
@@ -23,20 +24,45 @@ type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
+// Config is what a Server works with.
+type Config struct {
+	// Database answers the health check.
+	Database Pinger
+	// Store runs queries as the app_api role.
+	Store *database.Store
+	// Auth runs the steps of a passkey sign-in as the app_auth role, the only role that may start a session for
+	// a passkey the server has verified.
+	Auth *db.Queries
+	// Passkeys runs the WebAuthn ceremonies; without it, the passkey operations fail.
+	Passkeys *passkey.RelyingParty
+	// Cookies makes the session and passkey sign-in cookies.
+	Cookies auth.Cookies
+	// Logger receives what the operations log.
+	Logger *slog.Logger
+}
+
 // Server implements the operations defined in api/openapi.yaml.
 type Server struct {
-	db      Pinger
-	store   *database.Store
-	cookies auth.Cookies
-	logger  *slog.Logger
+	db       Pinger
+	store    *database.Store
+	auth     *db.Queries
+	passkeys *passkey.RelyingParty
+	cookies  auth.Cookies
+	logger   *slog.Logger
 }
 
 var _ StrictServerInterface = (*Server)(nil)
 
-// NewServer returns a Server that checks db for health, runs its queries through store, sets session cookies
-// made by cookies and logs to logger.
-func NewServer(db Pinger, store *database.Store, cookies auth.Cookies, logger *slog.Logger) *Server {
-	return &Server{db: db, store: store, cookies: cookies, logger: logger}
+// NewServer returns a Server that works with config.
+func NewServer(config Config) *Server {
+	return &Server{
+		db:       config.Database,
+		store:    config.Store,
+		auth:     config.Auth,
+		passkeys: config.Passkeys,
+		cookies:  config.Cookies,
+		logger:   config.Logger,
+	}
 }
 
 // GetHealth reports the server as healthy only when the database answers in time.
@@ -151,11 +177,7 @@ func (s *Server) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeResponse
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The session ended after the session middleware checked it.
-		challenge, removal := SessionChallenge, s.cookies.Removal().String()
-		return GetMe401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse{
-			Body:    problem(http.StatusUnauthorized, SessionEnded),
-			Headers: UnauthorizedResponseHeaders{WWWAuthenticate: &challenge, SetCookie: &removal},
-		}}, nil
+		return GetMe401ApplicationProblemPlusJSONResponse{s.sessionEnded()}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get the signed-in person: %w", err)
@@ -168,6 +190,15 @@ func (s *Server) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeResponse
 		Role:             MeRole(me.Role),
 		OrganizationName: me.OrganizationName,
 	}, nil
+}
+
+// sessionEnded is the 401 for a session that ended after the session middleware checked it.
+func (s *Server) sessionEnded() UnauthorizedApplicationProblemPlusJSONResponse {
+	challenge, removal := SessionChallenge, s.cookies.Removal().String()
+	return UnauthorizedApplicationProblemPlusJSONResponse{
+		Body:    problem(http.StatusUnauthorized, SessionEnded),
+		Headers: UnauthorizedResponseHeaders{WWWAuthenticate: &challenge, SetCookie: &removal},
+	}
 }
 
 // signedIn returns the request's checked session. Operations that need a session get one from the session
