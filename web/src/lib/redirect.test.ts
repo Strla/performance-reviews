@@ -24,6 +24,8 @@ describe('safeRedirect', () => {
     '',
     '/sign-in',
     '/sign-in?redirect=/',
+    '/sign-in/code',
+    '/create-passkey',
     '/setup',
     undefined,
     42,

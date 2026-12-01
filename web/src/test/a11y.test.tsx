@@ -1,6 +1,7 @@
 import axe from 'axe-core'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { animationsDone } from '@/test/animations'
 import { seedPasskey, virtualAuthenticator } from '@/test/authenticator'
 import { ana, fakeApi } from '@/test/fake-api'
 import { canMakePasskeys, renderApp, resetBrowser } from '@/test/render-app'
@@ -14,7 +15,7 @@ const tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-prac
 // the page, outside the landmarks, as menus that open over a page do; axe's best-practice region rule, which
 // wants all content in landmarks, runs without it, and every other rule with it.
 async function violations() {
-  await new Promise((resolve) => setTimeout(resolve, 300))
+  await animationsDone()
   const all = await axe.run(document, { runOnly: { type: 'tag', values: tags }, rules: { region: { enabled: false } } })
   const regions = await axe.run({ include: [['body']], exclude: [['[role="menu"]']] }, { runOnly: { type: 'rule', values: ['region'] } })
 
@@ -36,6 +37,7 @@ describe.each(['light', 'dark'])('in the %s theme', (theme) => {
     fakeApi()
     await virtualAuthenticator()
     const { screen } = await renderApp('/sign-in')
+    await expect.element(screen.getByRole('button', { name: 'Sign in with a passkey' })).toBeVisible()
     expect(await violations()).toEqual([])
 
     await screen.getByRole('button', { name: 'Sign in with a passkey' }).click()

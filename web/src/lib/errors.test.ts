@@ -35,6 +35,19 @@ describe('errorMessage', () => {
     const error = apiError(400, { type: 'about:blank', title: 'Bad Request', status: 400, detail: 'Internal detail' })
     expect(errorMessage(t, error)).toBe('errors.badRequest')
   })
+
+  it('logs the problem details once per error, however often a page asks for its message', () => {
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {})
+    const first = apiError(400, { type: 'about:blank', title: 'Bad Request', status: 400 })
+    const second = apiError(400, { type: 'about:blank', title: 'Bad Request', status: 400 })
+
+    errorMessage(t, first)
+    errorMessage(t, first)
+    errorMessage(t, second)
+
+    expect(debug).toHaveBeenCalledTimes(2)
+    debug.mockRestore()
+  })
 })
 
 describe('statusOf', () => {

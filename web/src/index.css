@@ -222,6 +222,11 @@
   a:focus-visible {
     @apply outline-2 outline-offset-2 outline-ring;
     }
+  /* Headings and other elements that only scripts focus, after a page change, show no ring: they take no
+     input, and Tab never reaches them. */
+  [tabindex="-1"]:focus {
+    @apply outline-none;
+    }
   body {
     @apply bg-background text-foreground;
     }
@@ -239,4 +244,16 @@
 }
 .base-ui-disable-scrollbar::-webkit-scrollbar {
   display: none;
+}
+/* For people who ask their system for less motion (WCAG 2.3.3), menus, dialogs and sheets open and close at
+   once. A near-zero duration, not none, so the animation events that Base UI waits for still fire. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

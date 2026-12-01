@@ -21,6 +21,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/strla/performance-reviews/internal/config"
+	"github.com/strla/performance-reviews/internal/emailaddress"
 )
 
 var (
@@ -255,7 +256,9 @@ func (p *Provider) Finish(ctx context.Context, code, verifier, nonce string) (Ac
 		return Account{}, fmt.Errorf("%w: the ID token has no subject", ErrNotVerified)
 	}
 
-	account := Account{Issuer: p.settings.Issuer, Subject: idToken.Subject, Email: strings.TrimSpace(c.Email)}
+	// An address that is not one links no account, as no address does.
+	email, _ := emailaddress.Normalize(c.Email)
+	account := Account{Issuer: p.settings.Issuer, Subject: idToken.Subject, Email: email}
 	switch p.settings.Kind {
 	case config.OIDCGoogle:
 		if !strings.EqualFold(c.HostedDomain, p.settings.GoogleDomain) {

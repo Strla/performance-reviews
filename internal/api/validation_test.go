@@ -32,6 +32,16 @@ func TestValidateSetup(t *testing.T) {
 		{name: "a right-to-left override in the name", change: func(s *Setup) { s.Name = "Ana\u202eKovač" }, wantErr: "Your name contains"},
 		{name: "a right-to-left mark in the email", change: func(s *Setup) { s.Email = "ana@example.com\u200f" }, wantErr: "email address"},
 		{name: "letters and marks of other scripts", change: func(s *Setup) { s.Name = "Željko Šimić محمد" }, want: Setup{Token: "abc", OrganizationName: "Example", Name: "Željko Šimić محمد", Email: "ana@example.com"}},
+		{
+			name:   "an international domain as Chromium sends it",
+			change: func(s *Setup) { s.Email = "ana@xn--bcher-kva.de" },
+			want:   Setup{Token: "abc", OrganizationName: "Example", Name: "Ana", Email: "ana@bücher.de"},
+		},
+		{
+			name:   "a domain in capitals",
+			change: func(s *Setup) { s.Email = "Ana@BÜCHER.de" },
+			want:   Setup{Token: "abc", OrganizationName: "Example", Name: "Ana", Email: "Ana@bücher.de"},
+		},
 		{name: "no email", change: func(s *Setup) { s.Email = "" }, wantErr: "email address"},
 		{name: "an email without a domain", change: func(s *Setup) { s.Email = "ana@" }, wantErr: "email address"},
 		{name: "an email with a display name", change: func(s *Setup) { s.Email = "Ana <ana@example.com>" }, wantErr: "email address"},

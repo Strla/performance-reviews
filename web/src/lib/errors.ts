@@ -29,11 +29,19 @@ const networkErrorMessages = new Set([
 export const isNetworkError = (error: unknown) =>
   error instanceof TypeError && statusOf(error) === undefined && networkErrorMessages.has(error.message)
 
+// The errors whose problem details went to the debug log already: a page asks for an error's message each
+// time it renders.
+const logged = new WeakSet<object>()
+
 // A message for the person, chosen by HTTP status. Problem details from the server are for developers, so
-// they go to the browser's debug log and are never shown: RFC 9457 says clients should not parse "detail".
+// they go to the browser's debug log, once per error, and are never shown: RFC 9457 says clients should not
+// parse "detail".
 export function errorMessage(t: TFunction, error: unknown): string {
   const problem = Problem.safeParse((error as ApiError | null)?.info)
-  if (problem.success) console.debug('API problem', problem.data)
+  if (problem.success && typeof error === 'object' && error !== null && !logged.has(error)) {
+    logged.add(error)
+    console.debug('API problem', problem.data)
+  }
 
   if (isNetworkError(error)) return t('errors.unreachable')
   const status = statusOf(error)

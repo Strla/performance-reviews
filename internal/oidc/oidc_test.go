@@ -118,6 +118,16 @@ func TestFinish(t *testing.T) {
 			want:    Account{Subject: "ana", Email: "ana@example.com", EmailTrusted: true},
 		},
 		{
+			name:    "an international domain in ASCII form",
+			account: fakeprovider.Account{Subject: "ana", Email: "ana@xn--bcher-kva.de", EmailVerified: true},
+			want:    Account{Subject: "ana", Email: "ana@bücher.de", EmailTrusted: true},
+		},
+		{
+			name:    "a verified claim that is not an address",
+			account: fakeprovider.Account{Subject: "ana", Email: "Ana <ana@example.com>", EmailVerified: true},
+			want:    Account{Subject: "ana"},
+		},
+		{
 			name:    "a verified claim without an address",
 			account: fakeprovider.Account{Subject: "ana", EmailVerified: true, Claims: map[string]any{"email": nil}},
 			want:    Account{Subject: "ana"},

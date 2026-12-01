@@ -17,10 +17,12 @@ import { meQueryOptions, refreshSession } from '@/lib/session'
 import { SetupForm } from '@/lib/setup-form'
 import { pageTitle } from '@/lib/title'
 
+// The email field is a text field with the email keyboard: Chromium turns an international domain typed in
+// an <input type="email"> into its ASCII form (ana@xn--bcher-kva.de), which the person never typed.
 const fields = [
-  { name: 'organizationName', type: 'text', autoComplete: 'organization' },
-  { name: 'name', type: 'text', autoComplete: 'name' },
-  { name: 'email', type: 'email', autoComplete: 'email' },
+  { name: 'organizationName', inputMode: 'text', autoComplete: 'organization' },
+  { name: 'name', inputMode: 'text', autoComplete: 'name' },
+  { name: 'email', inputMode: 'email', autoComplete: 'email' },
 ] as const
 
 export const Route = createFileRoute('/setup')({
@@ -53,7 +55,7 @@ function SetupPage({ token }: { token: string | null }) {
       // The answer only sets the session cookie; ask the server who is signed in now.
       const me = await refreshSession(queryClient)
       if (me) {
-        router.history.replace(await afterLinkSignIn(queryClient, '/'))
+        void router.navigate({ href: await afterLinkSignIn(queryClient, '/'), replace: true })
       } else {
         setSessionNotKept(true)
       }
@@ -76,7 +78,7 @@ function SetupPage({ token }: { token: string | null }) {
         onSubmit={form.handleSubmit((values) => !mutation.isPending && mutation.mutate(values))}
         className="flex flex-col gap-5"
       >
-        {fields.map(({ name, type, autoComplete }) => (
+        {fields.map(({ name, inputMode, autoComplete }) => (
           <Controller
             key={name}
             name={name}
@@ -84,7 +86,13 @@ function SetupPage({ token }: { token: string | null }) {
             render={({ field, fieldState }) => (
               <FormField name={name} invalid={fieldState.invalid} touched={fieldState.isTouched} dirty={fieldState.isDirty}>
                 <FormLabel>{t(`setup.${name}`)}</FormLabel>
-                <Input {...field} type={type} autoComplete={autoComplete} />
+                <Input
+                  {...field}
+                  type="text"
+                  inputMode={inputMode}
+                  autoComplete={autoComplete}
+                  {...(inputMode === 'email' && { autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false })}
+                />
                 {name === 'email' && <FormDescription>{t('setup.emailHint')}</FormDescription>}
                 <FormError match={fieldState.invalid}>{fieldState.error?.message}</FormError>
               </FormField>

@@ -11,6 +11,7 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuLinkItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
@@ -75,10 +76,10 @@ export function UserMenu({ trigger, onNavigate }: { trigger: ReactElement; onNav
             </DropdownMenuLabel>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
-          <DropdownMenuItem render={<Link to="/settings/security" onClick={onNavigate} />}>
+          <DropdownMenuLinkItem render={<Link to="/settings/security" onClick={onNavigate} />}>
             <ShieldIcon />
             {t('account.security')}
-          </DropdownMenuItem>
+          </DropdownMenuLinkItem>
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
             <DropdownMenuLabel>{t('theme.label')}</DropdownMenuLabel>

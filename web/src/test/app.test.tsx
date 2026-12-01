@@ -133,6 +133,22 @@ describe('first-admin setup', () => {
     ])
   })
 
+  it('sends an international domain as typed, from a field with the email keyboard', async () => {
+    const api = fakeApi()
+    api.state.setupTokens.add('setup')
+    const { screen } = await renderApp('/setup#token=setup')
+
+    const email = screen.getByLabelText('Your work email')
+    await expect.element(email).toHaveAttribute('inputmode', 'email')
+    await screen.getByLabelText('Organization name').fill('Bücher GmbH')
+    await screen.getByLabelText('Your name').fill('Ana Kovač')
+    await email.fill('ana@bücher.de')
+    await screen.getByRole('button', { name: 'Create organization' }).click()
+
+    await expect.element(screen.getByRole('heading', { name: 'Welcome, Ana Kovač' })).toBeVisible()
+    expect(api.requestsTo('POST', '/api/auth/setup').map((request) => (request.body as { email: string }).email)).toEqual(['ana@bücher.de'])
+  })
+
   it('explains a used setup link', async () => {
     fakeApi()
     const { screen } = await renderApp('/setup#token=used')

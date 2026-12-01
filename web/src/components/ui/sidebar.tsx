@@ -210,7 +210,8 @@ function Sidebar({
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
-          className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden"
+          // The sheet keeps its close button, a visible way out on a touch screen; the header leaves room for it.
+          className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&_[data-sidebar=header]]:pr-12"
           style={
             {
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,

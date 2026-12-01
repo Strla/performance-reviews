@@ -40,6 +40,25 @@ describe('signing in with the identity provider', () => {
     await expect.element(button).toBeDisabled()
   })
 
+  it('works again when the browser shows the page as it was left, from its back/forward cache', async () => {
+    singleSignOnApi()
+    vi.spyOn(page, 'leave').mockImplementation(() => {})
+    const { screen } = await renderApp('/sign-in')
+    const button = screen.getByRole('button', { name: 'Sign in with Acme SSO' })
+
+    await button.click()
+    await expect.element(button).toBeDisabled()
+
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+
+    await expect.element(button).toBeEnabled()
+  })
+
+  it('leaves only for a web address', () => {
+    expect(() => page.leave('javascript:alert(1)')).toThrow('not a web address')
+    expect(() => page.leave('data:text/html,<p>Sign in</p>')).toThrow('not a web address')
+  })
+
   it('is missing when the server has no identity provider', async () => {
     const api = fakeApi()
     api.state.emailCodes = true

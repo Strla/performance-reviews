@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import { seedPasskey, virtualAuthenticator } from '@/test/authenticator'
 import { fakeApi } from '@/test/fake-api'
@@ -27,6 +27,20 @@ describe('signing in with a code by email', () => {
     await expect.element(email).toHaveFocus()
     await expect.element(screen.getByRole('button', { name: 'Email me a code' })).toBeVisible()
     await expect.element(screen.getByRole('button', { name: 'Sign in with a passkey' })).toBeVisible()
+  })
+
+  it('sends an international domain as typed, from a field with the email keyboard', async () => {
+    const api = emailApi()
+    const { screen } = await renderApp('/sign-in')
+
+    const email = screen.getByRole('textbox', { name: 'Email' })
+    await expect.element(email).toHaveAttribute('inputmode', 'email')
+    await expect.element(email).toHaveAttribute('autocapitalize', 'none')
+    await userEvent.fill(email, 'ana@bücher.de')
+    await screen.getByRole('button', { name: 'Email me a code' }).click()
+
+    await expect.element(screen.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+    expect(api.requestsTo('POST', '/api/auth/email-code').map(({ body }) => body)).toEqual([{ email: 'ana@bücher.de' }])
   })
 
   it('keeps the passkey page when the server sends no email', async () => {
@@ -141,6 +155,25 @@ describe('signing in with a code by email', () => {
     await expect.element(screen.getByText('You can ask for a new code a minute after the last one.', { exact: false })).toBeVisible()
   })
 
+  it('says that a new code went in a status region that was there all along, so screen readers hear it', async () => {
+    emailApi()
+    fakeTimers()
+    const { screen } = await renderApp('/sign-in')
+    await userEvent.fill(screen.getByRole('textbox', { name: 'Email' }), 'ana@example.com')
+    await screen.getByRole('button', { name: 'Email me a code' }).click()
+    await expect.element(screen.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+
+    const status = screen.getByRole('status')
+    await expect.element(status).toBeInTheDocument()
+    const region = status.element()
+
+    vi.advanceTimersByTime(60_000)
+    await screen.getByRole('button', { name: 'Send a new code' }).click()
+
+    await expect.element(status).toHaveTextContent('We sent a new code. Use the newest one.')
+    expect(status.element()).toBe(region)
+  })
+
   it('goes to sign-in when the code step is opened without asking for a code', async () => {
     emailApi()
     const { screen, router } = await renderApp('/sign-in/code')
@@ -157,29 +190,56 @@ describe('passkeys among the email field’s suggestions', () => {
     await seedPasskey(api)
     vi.spyOn(PublicKeyCredential, 'getClientCapabilities').mockResolvedValue({ conditionalGet: true, passkeyPlatformAuthenticator: false })
 
-    const real = navigator.credentials.get.bind(navigator.credentials)
-    const calls: { mediation?: CredentialMediationRequirement; signal?: AbortSignal }[] = []
-    vi.spyOn(navigator.credentials, 'get').mockImplementation((options) => {
-      calls.push({ mediation: options?.mediation, signal: options?.signal ?? undefined })
-      if (options?.mediation === 'conditional') {
-        // Headless Chromium shows no suggestions to pick from; this waits as the browser would.
-        return new Promise((_, reject) => {
-          options.signal?.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')))
-        })
-      }
-      return real(options)
-    })
+    // The button's request waits until the test has looked at the sign-in page.
+    let answer = () => {}
+    const answered = new Promise<void>((resolve) => (answer = resolve))
+    const calls = credentialRequests({ dialog: (options, real) => answered.then(() => real(options)) })
 
     const { screen } = await renderApp('/sign-in')
     await expect.poll(() => calls.map(({ mediation }) => mediation)).toEqual(['conditional'])
 
     await screen.getByRole('button', { name: 'Sign in with a passkey' }).click()
 
-    await expect.element(screen.getByRole('heading', { name: 'Welcome, Ana Kovač' })).toBeVisible()
-    expect(calls.map(({ mediation }) => mediation)).toEqual(['conditional', undefined])
+    await expect.poll(() => calls.map(({ mediation }) => mediation)).toEqual(['conditional', undefined])
     expect(calls[0]?.signal?.aborted).toBe(true)
     // No error for the cancelled suggestion request.
-    expect(screen.getByRole('alert').query()?.textContent ?? '').toBe('')
+    expect(alertTexts()).toEqual([])
+
+    answer()
+    await expect.element(screen.getByRole('heading', { name: 'Welcome, Ana Kovač' })).toBeVisible()
+  })
+
+  it('renews the suggestions before the server would refuse a passkey picked from them', async () => {
+    const api = emailApi()
+    const calls = credentialRequests()
+    fakeTimers()
+
+    await renderApp('/sign-in')
+    await expect.poll(() => calls.length).toBe(1)
+
+    vi.advanceTimersByTime(autofillRenewMs)
+
+    await expect.poll(() => calls.map(({ mediation }) => mediation)).toEqual(['conditional', 'conditional'])
+    expect(calls[0]?.signal?.aborted).toBe(true)
+    expect(api.requestsTo('POST', '/api/auth/passkey/options')).toHaveLength(2)
+  })
+
+  it('leaves the button\'s request open when the suggestions would have been renewed', async () => {
+    emailApi()
+    const calls = credentialRequests()
+    fakeTimers()
+
+    const { screen } = await renderApp('/sign-in')
+    await expect.poll(() => calls.length).toBe(1)
+    await screen.getByRole('button', { name: 'Sign in with a passkey' }).click()
+    await expect.poll(() => calls.map(({ mediation }) => mediation)).toEqual(['conditional', undefined])
+
+    vi.advanceTimersByTime(autofillRenewMs)
+
+    // A renewal would ask the server and then cancel the button's request in the browser's dialog.
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(calls).toHaveLength(2)
+    expect(calls[1]?.signal?.aborted).toBe(false)
   })
 
   it('says nothing when the browser gives up offering passkeys before anyone picked one', async () => {
@@ -231,4 +291,41 @@ function pickFromSuggestions() {
   vi.spyOn(PublicKeyCredential, 'getClientCapabilities').mockResolvedValue({ conditionalGet: true, passkeyPlatformAuthenticator: false })
   const real = navigator.credentials.get.bind(navigator.credentials)
   vi.spyOn(navigator.credentials, 'get').mockImplementation((options) => real({ ...options, mediation: undefined }))
+}
+
+// How often the sign-in page renews its passkey suggestions (sign-in.tsx).
+const autofillRenewMs = 4.5 * 60_000
+
+type CredentialRequest = { mediation?: CredentialMediationRequirement; signal?: AbortSignal }
+
+// Records the browser's passkey requests. Headless Chromium shows no suggestions to pick from, so a conditional
+// request waits as the browser would, until it is cancelled; a request for the browser's dialog does too,
+// unless `dialog` answers it, given the real request.
+function credentialRequests({
+  dialog,
+}: { dialog?: (options: CredentialRequestOptions, real: (options: CredentialRequestOptions) => Promise<Credential | null>) => Promise<Credential | null> } = {}) {
+  vi.spyOn(PublicKeyCredential, 'getClientCapabilities').mockResolvedValue({ conditionalGet: true, passkeyPlatformAuthenticator: false })
+  const real = navigator.credentials.get.bind(navigator.credentials)
+  const calls: CredentialRequest[] = []
+  vi.spyOn(navigator.credentials, 'get').mockImplementation((options = {}) => {
+    calls.push({ mediation: options.mediation, signal: options.signal ?? undefined })
+    if (options.mediation !== 'conditional' && dialog) return dialog(options, real)
+    return new Promise((_, reject) => {
+      options.signal?.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')))
+    })
+  })
+  return calls
+}
+
+// Lets the test move the clock forward, while time still passes as usual between.
+function fakeTimers() {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+}
+
+// The text of every alert on the page that has any.
+function alertTexts() {
+  return [...document.querySelectorAll('[role="alert"]')].map((alert) => alert.textContent ?? '').filter((text) => text !== '')
 }

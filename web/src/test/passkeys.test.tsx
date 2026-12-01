@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { animationsDone } from '@/test/animations'
 import { seedPasskey, virtualAuthenticator } from '@/test/authenticator'
 import { ana, fakeApi } from '@/test/fake-api'
 import { canMakePasskeys, renderApp, resetBrowser } from '@/test/render-app'
@@ -176,7 +177,7 @@ describe('the Security page', () => {
     const row = screen.getByRole('list', { name: 'Passkeys' }).getByRole('listitem').filter({ hasText: name })
     await expect.element(row).toMatchTextContent('This device only')
     await expect.element(row).toMatchTextContent('Not used yet')
-    await expect.element(screen.getByRole('status')).toHaveTextContent(`Added “${name}”.`)
+    await expect.element(passkeysStatus(screen)).toHaveTextContent(`Added “${name}”.`)
   })
 
   it('says so when the authenticator already has a passkey for the person', async () => {
@@ -232,7 +233,7 @@ describe('the Security page', () => {
     expect(api.requestsTo('PATCH', `/api/me/passkeys/${api.state.passkeys[0]?.id}`)).toEqual([
       expect.objectContaining({ body: { name: 'Work laptop' } }),
     ])
-    await expect.element(screen.getByRole('status')).toHaveTextContent('Renamed the passkey to “Work laptop”.')
+    await expect.element(passkeysStatus(screen)).toHaveTextContent('Renamed the passkey to “Work laptop”.')
   })
 
   it('warns before deleting the only passkey, deletes it, and moves focus to Add', async () => {
@@ -253,7 +254,22 @@ describe('the Security page', () => {
     await expect.element(screen.getByText('No passkeys yet')).toBeVisible()
     await expect.element(screen.getByRole('button', { name: 'Add a passkey' })).toHaveFocus()
     expect(api.state.passkeys).toEqual([])
-    await expect.element(screen.getByRole('status')).toHaveTextContent('Deleted “Chrome on macOS”.')
+    await expect.element(passkeysStatus(screen)).toHaveTextContent('Deleted “Chrome on macOS”.')
+  })
+
+  it('moves focus to the Passkeys heading after deleting, in a browser without passkeys and so without Add', async () => {
+    const api = fakeApi()
+    api.state.me = ana
+    api.state.passkeys.push({ id: crypto.randomUUID(), name: 'Phone', synced: true, createdAt: new Date().toISOString(), credentialId: 'phone' })
+    vi.stubGlobal('PublicKeyCredential', undefined)
+    const { screen } = await renderApp('/settings/security')
+
+    await screen.getByRole('button', { name: 'Actions for Phone' }).click()
+    await screen.getByRole('menuitem', { name: 'Delete' }).click()
+    await screen.getByRole('alertdialog').getByRole('button', { name: 'Delete passkey' }).click()
+
+    await expect.element(screen.getByText('No passkeys yet')).toBeVisible()
+    await expect.element(screen.getByRole('heading', { name: 'Passkeys', level: 2 })).toHaveFocus()
   })
 
   it('keeps a passkey when deleting is cancelled, and returns focus to its menu button', async () => {
@@ -421,7 +437,7 @@ describe('edge cases from the fourth review', () => {
     api.state.me = ana
     api.state.passkeys.push({ id: crypto.randomUUID(), name: 'Laptop', synced: true, createdAt: new Date().toISOString(), credentialId: 'k1' })
     const { screen } = await renderApp('/settings/security')
-    const status = screen.getByRole('status').first()
+    const status = passkeysStatus(screen)
 
     const announcements: Node[] = []
     for (let i = 0; i < 2; i++) {
@@ -531,7 +547,7 @@ describe('the session across tabs', () => {
       await screen.getByRole('button', { name: /Ana Kovač/ }).click()
       const menu = screen.getByRole('menu')
       await expect.element(menu).toBeVisible()
-      await wait(300)
+      await animationsDone()
 
       const { left, right } = menu.element().getBoundingClientRect()
       expect(left).toBeGreaterThanOrEqual(0)
@@ -541,3 +557,7 @@ describe('the session across tabs', () => {
   })
 })
 
+// The Passkeys section's announcements, which screen readers hear after a change there.
+function passkeysStatus(screen: Awaited<ReturnType<typeof renderApp>>['screen']) {
+  return screen.getByRole('region', { name: 'Passkeys' }).getByRole('status')
+}

@@ -1,5 +1,5 @@
 // Pages that signing in must not return to: the sign-in pages, and the passkey step that follows them.
-const signInPaths = new Set(['/sign-in', '/setup', '/create-passkey'])
+const signInPaths = new Set(['/sign-in', '/sign-in/code', '/setup', '/create-passkey'])
 
 // Returns where to go after signing in: a path on this site, or undefined. Anything else is dropped, without
 // relying on the router to refuse other sites. Resolving against this site's origin catches absolute URLs and
