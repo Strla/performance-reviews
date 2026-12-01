@@ -8,6 +8,7 @@
 export * from "./badRequestResponse.zod.ts";
 export * from "./completeSetupBody.zod.ts";
 export * from "./createPasskeyBody.zod.ts";
+export * from "./crossOriginResponse.zod.ts";
 export * from "./endedSessions.zod.ts";
 export * from "./health.zod.ts";
 export * from "./linkSignIn.zod.ts";

@@ -273,6 +273,7 @@ func TestMigrateFromSeveralInstancesAtOnce(t *testing.T) {
 	const instances = 3
 	errs := make([]error, instances)
 
+	start := time.Now()
 	var wg sync.WaitGroup
 	for instance := range instances {
 		wg.Go(func() {
@@ -286,15 +287,41 @@ func TestMigrateFromSeveralInstancesAtOnce(t *testing.T) {
 			t.Errorf("instance %d: %v", instance, err)
 		}
 	}
+	// The instances that waited ask for the lock every second, so they finish soon after the first one.
+	if elapsed := time.Since(start); elapsed > 4*time.Second {
+		t.Errorf("migrating from %d instances took %v, want under 4s", instances, elapsed)
+	}
 
 	if !tableExists(t, db.Owner, "second") {
 		t.Fatal("second table was not created")
 	}
 }
 
-func TestRoles(t *testing.T) {
+// Each test's database is a copy of the one the bootstrap script set up. Postgres copies it without its
+// database-level privileges, and databasetest grants them again; they must stay the script's.
+func TestDatabasesForTestsHaveTheBootstrapPrivileges(t *testing.T) {
 	t.Parallel()
 	db := databasetest.Start(t)
+
+	var copied, bootstrapped []string
+	err := db.Superuser.QueryRow(t.Context(), `
+		SELECT
+			(SELECT array_agg(acl::text ORDER BY acl::text) FROM pg_database, unnest(datacl) AS acl WHERE datname = current_database()),
+			(SELECT array_agg(acl::text ORDER BY acl::text) FROM pg_database, unnest(datacl) AS acl WHERE datname = 'app')`,
+	).Scan(&copied, &bootstrapped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bootstrapped) == 0 || !slices.Equal(copied, bootstrapped) {
+		t.Errorf("privileges on the test's database = %v, want the bootstrapped database's %v", copied, bootstrapped)
+	}
+}
+
+// TestRoles creates roles and runs the bootstrap script again, which changes the roles of the whole server, so it
+// runs on a server of its own.
+func TestRoles(t *testing.T) {
+	t.Parallel()
+	db := databasetest.StartServer(t)
 	ctx := t.Context()
 
 	if _, err := Migrate(ctx, db.Owner); err != nil {

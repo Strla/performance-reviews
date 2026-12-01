@@ -14,6 +14,7 @@ import type {
 
 import type {
   BadRequestResponse,
+  CrossOriginResponse,
   LinkSignIn,
   Problem,
   Setup,
@@ -344,7 +345,7 @@ export const getSignOutMutationKey = () => ["signOut"] as const;
 
 export const getSignOutMutationOptions = <
   TError = globalThis.Error & {
-    info?: UnexpectedErrorResponse;
+    info?: CrossOriginResponse | UnexpectedErrorResponse;
     status?: number;
   },
   TContext = unknown,
@@ -386,7 +387,7 @@ export type SignOutMutationResult = NonNullable<
 >;
 
 export type SignOutMutationError = globalThis.Error & {
-  info?: UnexpectedErrorResponse;
+  info?: CrossOriginResponse | UnexpectedErrorResponse;
   status?: number;
 };
 
@@ -396,7 +397,7 @@ export type SignOutMutationError = globalThis.Error & {
  */
 export const useSignOut = <
   TError = globalThis.Error & {
-    info?: UnexpectedErrorResponse;
+    info?: CrossOriginResponse | UnexpectedErrorResponse;
     status?: number;
   },
   TContext = unknown,

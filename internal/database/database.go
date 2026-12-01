@@ -146,7 +146,9 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS) (applied
 		err = errors.Join(err, db.Close())
 	}()
 
-	locker, err := lock.NewPostgresSessionLocker()
+	// Another instance migrating holds the lock; ask for it every second, for up to five minutes as goose's
+	// default does, rather than every five seconds, so the instance waiting starts soon after.
+	locker, err := lock.NewPostgresSessionLocker(lock.WithLockTimeout(1, 300))
 	if err != nil {
 		return nil, fmt.Errorf("prepare migration lock: %w", err)
 	}

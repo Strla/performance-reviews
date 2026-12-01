@@ -184,13 +184,14 @@ func TestSetup(t *testing.T) {
 	})
 }
 
-// waitForLockWait waits until a transaction in the database waits for a lock.
+// waitForLockWait waits until a transaction in the test's database waits for a lock. pg_stat_activity lists the
+// sessions of every database on the server, other tests' included.
 func waitForLockWait(t *testing.T, database *databasetest.Database) {
 	t.Helper()
 
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		var waiting bool
-		err := database.Superuser.QueryRow(t.Context(), "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE wait_event_type = 'Lock')").Scan(&waiting)
+		err := database.Superuser.QueryRow(t.Context(), "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')").Scan(&waiting)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -177,9 +177,11 @@ jobs:
         timeout-minutes: 2
         run: docker compose down --volumes --remove-orphans
 
+  # Branch protection requires this job by its id: a `name:` would rename the check.
   ci-ok:
     if: always()
     needs: [test, lint, image]
+    permissions: {}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

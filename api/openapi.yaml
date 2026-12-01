@@ -5,6 +5,9 @@ info:
   license:
     name: AGPL-3.0-only
     identifier: AGPL-3.0-only
+# The app serves the API itself, on the same origin as its pages; the paths start with /api.
+servers:
+  - url: /
 # Every operation needs a signed-in session unless it says otherwise with "security: []".
 security:
   - session: []
@@ -67,7 +70,9 @@ paths:
         "400":
           $ref: "#/components/responses/BadRequest"
         "403":
-          description: The setup link is unknown, used or expired, or setup is already done
+          description: >-
+            The setup link is unknown, used or expired, setup is already done, or the request came from another
+            site's page
           content:
             application/problem+json:
               schema:
@@ -101,7 +106,9 @@ paths:
         "400":
           $ref: "#/components/responses/BadRequest"
         "403":
-          description: The link is unknown, used or expired, or its person is deactivated
+          description: >-
+            The link is unknown, used or expired, its person is deactivated, or the request came from another site's
+            page
           content:
             application/problem+json:
               schema:
@@ -124,6 +131,8 @@ paths:
               description: Removes the session cookie
               schema:
                 type: string
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
         default:
           $ref: "#/components/responses/UnexpectedError"
   /api/auth/passkey/options:
@@ -149,6 +158,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PasskeyOptions"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
         "503":
           description: Too many passkey sign-ins are open; try again shortly
           headers:
@@ -190,8 +201,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "403":
           description: >-
-            The passkey could not be verified, is not registered here or belongs to a deactivated person, or the
-            sign-in expired or was not started in this browser
+            The passkey could not be verified, is not registered here or belongs to a deactivated person, the
+            sign-in expired or was not started in this browser, or the request came from another site's page
           content:
             application/problem+json:
               schema:
@@ -260,7 +271,9 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: The passkey could not be verified, or the registration expired or was not started in this session
+          description: >-
+            The passkey could not be verified, the registration expired or was not started in this session, or the
+            request came from another site's page
           content:
             application/problem+json:
               schema:
@@ -292,6 +305,8 @@ paths:
                 $ref: "#/components/schemas/PasskeyOptions"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
         "409":
           description: The person has as many passkeys as allowed
           content:
@@ -330,6 +345,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
         "404":
           $ref: "#/components/responses/NotFound"
         default:
@@ -348,6 +365,8 @@ paths:
           description: The passkey was deleted
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
         "404":
           $ref: "#/components/responses/NotFound"
         default:
@@ -368,6 +387,8 @@ paths:
                 $ref: "#/components/schemas/EndedSessions"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
         default:
           $ref: "#/components/responses/UnexpectedError"
 components:
@@ -405,6 +426,14 @@ components:
             $ref: "#/components/schemas/Problem"
     NotFound:
       description: There is no such resource, or the signed-in person may not see it
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    CrossOrigin:
+      description: >-
+        The request came from another site's page, as the browser says with Sec-Fetch-Site or Origin. Requests
+        that change something are accepted only from the app's own pages.
       content:
         application/problem+json:
           schema:

@@ -1,19 +1,22 @@
 version: 2
 
+# Every ecosystem waits seven days after a release before proposing it, so a broken or malicious version has time
+# to be noticed and pulled; security updates never wait. Minor and patch updates come grouped, majors one by one.
 updates:
   - package-ecosystem: gomod
     directory: /
     schedule:
       interval: weekly
-    # By default Dependabot updates only direct requirements. The tools go.mod lists under `tool`, oapi-codegen and
-    # govulncheck, are marked indirect, so they are named here.
+    # By default Dependabot updates only direct requirements, but most modules compiled into the binary, such as
+    # golang.org/x/crypto, are marked indirect, and so are the tools go.mod lists under `tool`.
     allow:
-      - dependency-type: direct
-      - dependency-name: github.com/oapi-codegen/oapi-codegen/v2
-      - dependency-name: golang.org/x/vuln
+      - dependency-type: all
+    cooldown:
+      default-days: 7
     groups:
       go-dependencies:
         patterns: ["*"]
+        update-types: [minor, patch]
 
   - package-ecosystem: gomod
     directory: /tools
@@ -32,30 +35,41 @@ updates:
       # The module has no tagged versions; Dependabot looks up github.com/pingcap/tidb's tags instead and fails.
       # sqlc sets its version.
       - dependency-name: github.com/pingcap/tidb/pkg/parser
+    cooldown:
+      default-days: 7
     groups:
       tools:
         patterns: ["*"]
+        update-types: [minor, patch]
 
   - package-ecosystem: npm
     directory: /web
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       web-dependencies:
         patterns: ["*"]
+        update-types: [minor, patch]
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]
+        update-types: [minor, patch]
 
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     ignore:
       # Node majors move by hand each October, when the next line reaches LTS, together with .nvmrc.
       - dependency-name: node
@@ -65,6 +79,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     ignore:
       # A new Postgres major refuses to start on the old data volume; upgrade by hand with pg_upgrade,
       # together with the image in internal/database/databasetest/databasetest.go.
