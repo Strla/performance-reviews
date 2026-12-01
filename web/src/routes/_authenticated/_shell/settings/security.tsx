@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { EllipsisIcon, KeyRoundIcon, LogOutIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import { useRef, useState, type RefObject } from 'react'
@@ -22,13 +22,13 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Input } from '@/components/ui/input'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item'
-import { errorMessage } from '@/lib/errors'
+import { errorMessage, needsSignInAgain } from '@/lib/errors'
 import { daysFromToday, maxPasskeys, passkeysSupported } from '@/lib/passkeys'
 import { pageTitle } from '@/lib/title'
 import { useAddPasskey } from '@/lib/use-add-passkey'
@@ -103,6 +103,7 @@ function SecurityPage() {
             {add.problem}
           </p>
         )}
+        {add.signInAgain && <SignInAgain />}
 
         {passkeys.length === 0 ? (
           <Empty className="border">
@@ -307,11 +308,14 @@ function DeleteDialog({
           <AlertDialogDescription>{t('passkeys.delete.body')}</AlertDialogDescription>
           {last && <p className="text-sm font-medium text-warning-subtle-foreground">{t('passkeys.delete.lastWarning')}</p>}
         </AlertDialogHeader>
-        {mutation.isError && (
-          <p role="alert" className="text-sm text-destructive">
-            {errorMessage(t, mutation.error)}
-          </p>
-        )}
+        {mutation.isError &&
+          (needsSignInAgain(mutation.error) ? (
+            <SignInAgain />
+          ) : (
+            <p role="alert" className="text-sm text-destructive">
+              {errorMessage(t, mutation.error)}
+            </p>
+          ))}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={mutation.isPending}>{t('passkeys.delete.cancel')}</AlertDialogCancel>
           <AlertDialogAction variant="destructive" onClick={() => mutation.mutate()} disabled={mutation.isPending} focusableWhenDisabled>
@@ -354,5 +358,19 @@ function OtherDevices() {
         </p>
       )}
     </section>
+  )
+}
+
+// Says that changing passkeys needs a recent sign-in, with a link that signs in again and comes back here.
+function SignInAgain() {
+  const { t } = useTranslation()
+
+  return (
+    <div role="alert" className="flex flex-col items-start gap-2 text-sm">
+      <p className="text-destructive">{t('passkeys.security.signInAgain')}</p>
+      <Link to="/sign-in" search={{ again: true, redirect: '/settings/security' }} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+        {t('passkeys.security.signInAgainButton')}
+      </Link>
+    </div>
   )
 }

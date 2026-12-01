@@ -25,8 +25,10 @@ import { pageTitle } from '@/lib/title'
 
 // `redirect` is the page to return to after signing in; anything but a path on this site is dropped.
 // `sso` is why a sign-in with the identity provider signed no one in, when the server sent the browser back.
+// `again` lets a signed-in person sign in again, as changing how they sign in requires.
 const SignInSearch = z.object({
   redirect: z.string().optional().transform((value) => safeRedirect(value)).catch(undefined),
+  again: z.boolean().optional().catch(undefined),
   sso: SingleSignOnReason.optional().catch(undefined),
 })
 
@@ -45,13 +47,14 @@ export const Route = createFileRoute('/sign-in')({
     ]),
   component: function SignInRoute() {
     const token = useLinkToken()
-    const { redirect: target } = Route.useSearch()
+    const { redirect: target, again } = Route.useSearch()
     const { data: me } = useQuery(meQueryOptions)
 
-    // Someone already signed in goes on, unless they opened a link, which may be for someone else. This is
+    // Someone already signed in goes on, unless they opened a link, which may be for someone else, or came to
+    // sign in again. This is
     // decided here and not in beforeLoad: the token leaves the address bar as soon as the page opens, and a
     // guard would then see no link and send them away.
-    if (me && !token) {
+    if (me && !token && !again) {
       return <GoTo href={target ?? '/'} />
     }
 
@@ -118,6 +121,7 @@ function SignInPage({ token }: { token: string | null }) {
 // email when it sends email, and passkeys where the browser can.
 function SignInChoices() {
   const { t } = useTranslation()
+  const { again } = Route.useSearch()
   const { data: methods } = useQuery(methodsQueryOptions)
   const singleSignOn = methods?.singleSignOn?.name
 
@@ -129,7 +133,7 @@ function SignInChoices() {
   }
   if (singleSignOn) {
     return (
-      <AuthLayout title={t('signIn.title')} description={t('signIn.sso.onlyBody', { name: singleSignOn })}>
+      <AuthLayout title={t('signIn.title')} description={again ? t('signIn.againBody') : t('signIn.sso.onlyBody', { name: singleSignOn })}>
         <div className="flex flex-col gap-4">
           <SingleSignOnChoice name={singleSignOn} more={false} />
         </div>
@@ -304,6 +308,7 @@ function usePasskeyAutofill(active: boolean, onSignedIn: () => Promise<void>, on
 
 function PasskeySignIn({ singleSignOn }: { singleSignOn?: string }) {
   const { t } = useTranslation()
+  const { again } = Route.useSearch()
   const { mutation, sessionNotKept } = usePasskeySignIn()
 
   // Leaving the page cancels a passkey request the browser is still showing.
@@ -314,7 +319,7 @@ function PasskeySignIn({ singleSignOn }: { singleSignOn?: string }) {
   return (
     <AuthLayout
       title={t('signIn.title')}
-      description={singleSignOn ? t('signIn.sso.passkeyBody', { name: singleSignOn }) : t('signIn.passkeyBody')}
+      description={again ? t('signIn.againBody') : singleSignOn ? t('signIn.sso.passkeyBody', { name: singleSignOn }) : t('signIn.passkeyBody')}
     >
       <div className="flex flex-col gap-4">
         {sessionNotKept && <Alert>{t('signIn.sessionNotKept')}</Alert>}
@@ -335,7 +340,7 @@ function PasskeySignIn({ singleSignOn }: { singleSignOn?: string }) {
 // sign-on, when set up, comes first, and the passkey button then follows the email form without another "or".
 function EmailSignIn({ singleSignOn }: { singleSignOn?: string }) {
   const { t } = useTranslation()
-  const { redirect: target } = Route.useSearch()
+  const { redirect: target, again } = Route.useSearch()
   const router = useRouter()
   const passkeys = passkeysSupported()
   const passkey = usePasskeySignIn()
@@ -366,7 +371,7 @@ function EmailSignIn({ singleSignOn }: { singleSignOn?: string }) {
   return (
     <AuthLayout
       title={t('signIn.title')}
-      description={singleSignOn ? t('signIn.sso.emailBody', { name: singleSignOn }) : t('signIn.email.body')}
+      description={again ? t('signIn.againBody') : singleSignOn ? t('signIn.sso.emailBody', { name: singleSignOn }) : t('signIn.email.body')}
     >
       <div className="flex flex-col gap-4">
         {passkey.sessionNotKept && <Alert>{t('signIn.sessionNotKept')}</Alert>}

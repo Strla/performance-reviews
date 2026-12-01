@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createPasskey as addPasskey, getListPasskeysQueryKey, startPasskeyRegistration } from '@/api/gen/passkeys/passkeys.ts'
+import { needsSignInAgain } from '@/lib/errors'
 import { cancelPasskeyRequest, createPasskey, defaultPasskeyName, passkeyErrorMessage, type PasskeyStep } from '@/lib/passkeys'
 
 // A failed attempt to add a passkey, with the step it failed at, which decides what to tell the person.
@@ -42,7 +43,8 @@ export function useAddPasskey() {
   useEffect(() => cancelPasskeyRequest, [])
 
   const error = mutation.error
-  const problem = error instanceof AddPasskeyError ? passkeyErrorMessage(t, error.cause, error.step) : null
+  const signInAgain = needsSignInAgain(error)
+  const problem = error instanceof AddPasskeyError && !signInAgain ? passkeyErrorMessage(t, error.cause, error.step) : null
 
-  return { ...mutation, problem }
+  return { ...mutation, problem, signInAgain }
 }

@@ -45,6 +45,9 @@ Commands:
   admin setup-link          print a link that sets up the organization and its first admin
   admin login-link <email>  print a link that signs a person in and signs them out everywhere else,
                             for someone who lost access
+  admin revoke-sign-ins <email>
+                            sign a person out everywhere and remove their passkeys and single sign-on
+                            links, for an account someone else took over; then send them a login-link
   healthcheck               exit 0 when the running server reports healthy
 
 The admin commands run as the app_owner role (DATABASE_OWNER_URL) and need APP_URL. LOG_LEVEL is debug,
@@ -404,9 +407,11 @@ func admin(ctx context.Context, cfg config.Config, args []string) error {
 	case len(args) == 1 && args[0] == "setup-link":
 	case len(args) == 2 && args[0] == "login-link":
 		email = strings.TrimSpace(args[1])
+	case len(args) == 2 && args[0] == "revoke-sign-ins":
+		return revokeSignIns(ctx, cfg, strings.TrimSpace(args[1]))
 	default:
 		fmt.Fprint(os.Stderr, usage)
-		return errors.New("usage: admin setup-link, or admin login-link <email>")
+		return errors.New("usage: admin setup-link, admin login-link <email>, or admin revoke-sign-ins <email>")
 	}
 
 	appURL, err := config.ParseAppURL(cfg.AppURL)
@@ -449,6 +454,33 @@ func admin(ctx context.Context, cfg config.Config, args []string) error {
 	fmt.Println(link)
 	fmt.Fprintf(os.Stderr, "The link works once, until %s.\n", expiresAt.UTC().Format("2006-01-02 15:04 MST"))
 
+	return nil
+}
+
+// revokeSignIns signs the person with email out everywhere and removes every way they sign in but a new sign-in
+// link: their passkeys, their single sign-on links and their unused sign-in links. It is for an account someone
+// else took over, who may have added a passkey of their own.
+func revokeSignIns(ctx context.Context, cfg config.Config, email string) error {
+	pool, err := openOwnerPool(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	if err := database.CheckMigrated(ctx, pool); err != nil {
+		return err
+	}
+
+	revoked, err := db.New(pool).RevokeSignIns(ctx, email)
+	if err != nil {
+		return fmt.Errorf("revoke the sign-ins: %w", err)
+	}
+	if revoked.People == 0 {
+		return fmt.Errorf("no one has the email address %q", email)
+	}
+
+	fmt.Printf("Ended %d sessions, removed %d passkeys and %d single sign-on links of %s.\n", revoked.Sessions, revoked.Passkeys, revoked.Accounts, email)
+	fmt.Fprintf(os.Stderr, "To let them back in, send them a link from: admin login-link %s\n", email)
 	return nil
 }
 

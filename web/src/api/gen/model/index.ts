@@ -27,6 +27,7 @@ export * from "./problem.zod.ts";
 export * from "./renamePasskeyBody.zod.ts";
 export * from "./requestEmailCodeBody.zod.ts";
 export * from "./setup.zod.ts";
+export * from "./signInAgainResponse.zod.ts";
 export * from "./signInMethods.zod.ts";
 export * from "./signInWithEmailCodeBody.zod.ts";
 export * from "./signInWithLinkBody.zod.ts";

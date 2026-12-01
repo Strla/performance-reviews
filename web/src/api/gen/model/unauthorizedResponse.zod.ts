@@ -36,6 +36,12 @@ export const UnauthorizedResponse = zod
       .string()
       .optional()
       .describe("A URI reference that identifies this occurrence."),
+    code: zod
+      .enum(["sign-in-again"])
+      .optional()
+      .describe(
+        "Why, for the few problems the app acts on: sign-in-again means the action changes how the person signs in and needs a sign-in from the last 10 minutes.",
+      ),
   })
   .describe("An error, as problem details (RFC 9457).");
 

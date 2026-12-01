@@ -51,9 +51,17 @@ WHERE id = @id AND person_id = current_person_id()
 RETURNING id, name, synced, created_at, last_used_at;
 
 -- name: DeletePasskey :one
--- Returns pgx.ErrNoRows when the current person has no passkey with this id.
+-- Returns the deleted passkey's name, or pgx.ErrNoRows when the current person has no passkey with this id.
 DELETE FROM passkeys WHERE id = @id AND person_id = current_person_id()
-RETURNING id;
+RETURNING name;
+
+-- name: SessionIsRecent :one
+-- Whether the current session started within max_age_seconds, as changing how someone signs in requires.
+SELECT current_session_is_recent(@max_age_seconds) AS recent;
+
+-- name: SecurityNoticeRecipient :one
+-- Run as app_worker. Returns pgx.ErrNoRows unless the person is active.
+SELECT security_notice_recipient(@person_id) AS email;
 
 -- name: BeginPasskeySignIn :one
 -- Run as app_auth. Returns pgx.ErrNoRows while too many sign-ins are open.

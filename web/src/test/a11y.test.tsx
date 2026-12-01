@@ -134,6 +134,17 @@ describe.each(['light', 'dark'])('in the %s theme', (theme) => {
     expect(await violations()).toEqual([])
   })
 
+  it('the Security page asking to sign in again', async () => {
+    const api = fakeApi()
+    api.state.me = ana
+    api.state.staleSession = true
+    await virtualAuthenticator()
+    const { screen } = await renderApp('/settings/security')
+    await screen.getByRole('button', { name: 'Add a passkey' }).click()
+    await expect.element(screen.getByRole('link', { name: 'Sign in again' })).toBeVisible()
+    expect(await violations()).toEqual([])
+  })
+
   it('the step that suggests a passkey', async () => {
     const api = fakeApi()
     api.state.me = ana

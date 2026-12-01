@@ -147,6 +147,69 @@ func (w *signInCodeWorker) Work(ctx context.Context, job *river.Job[SendSignInCo
 	return nil
 }
 
+// The changes to how someone signs in that a security notice tells them about.
+const (
+	PasskeyAdded   = "passkey-added"
+	PasskeyRemoved = "passkey-removed"
+)
+
+// SendSecurityNoticeArgs is the job that tells a person that how they sign in changed, so that someone who did
+// not make the change hears of it.
+type SendSecurityNoticeArgs struct {
+	PersonID uuid.UUID `json:"person_id"`
+	// Change is PasskeyAdded or PasskeyRemoved.
+	Change string `json:"change"`
+	// PasskeyName names the passkey that changed.
+	PasskeyName string    `json:"passkey_name"`
+	At          time.Time `json:"at"`
+}
+
+// Kind names the job in River's tables.
+func (SendSecurityNoticeArgs) Kind() string { return "send_security_notice" }
+
+// InsertOpts puts the job on the email queue.
+func (SendSecurityNoticeArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: emailQueue, MaxAttempts: emailAttempts}
+}
+
+type securityNoticeWorker struct {
+	river.WorkerDefaults[SendSecurityNoticeArgs]
+	queries *db.Queries
+	mail    Mailer
+	appURL  *url.URL
+	logger  *slog.Logger
+}
+
+func (w *securityNoticeWorker) Timeout(*river.Job[SendSecurityNoticeArgs]) time.Duration {
+	return emailTimeout
+}
+
+// Work emails the notice to the person, while they are active.
+func (w *securityNoticeWorker) Work(ctx context.Context, job *river.Job[SendSecurityNoticeArgs]) error {
+	if w.mail == nil {
+		return river.JobCancel(errors.New("email is not set up"))
+	}
+
+	to, err := w.queries.SecurityNoticeRecipient(ctx, job.Args.PersonID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("find the notice's recipient: %w", err)
+	}
+
+	message := mail.SecurityNotice(to, job.Args.Change == PasskeyAdded, job.Args.PasskeyName, job.Args.At, w.appURL)
+	if err := w.mail.Send(ctx, message); err != nil {
+		w.logger.WarnContext(ctx, "sending a security notice failed", "job_id", job.ID, "attempt", job.Attempt, "error", err)
+		if mail.IsTemporary(err) {
+			return errors.New("the mail server could not be reached or refused the email for now")
+		}
+		return river.JobCancel(errors.New("the mail server refused the email"))
+	}
+
+	return nil
+}
+
 // Config is what the worker works with.
 type Config struct {
 	// Pool connects as app_worker.
@@ -168,6 +231,7 @@ func NewClient(config Config) (*Client, error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &purgeWorker{queries: queries, logger: config.Logger})
 	river.AddWorker(workers, &signInCodeWorker{queries: queries, mail: config.Mail, secret: config.Secret, appURL: config.AppURL, logger: config.Logger})
+	river.AddWorker(workers, &securityNoticeWorker{queries: queries, mail: config.Mail, appURL: config.AppURL, logger: config.Logger})
 
 	client, err := river.NewClient(riverpgxv5.New(config.Pool), &river.Config{
 		Logger: config.Logger,

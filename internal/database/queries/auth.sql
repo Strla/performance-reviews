@@ -40,3 +40,23 @@ WHERE p.id = current_person_id();
 -- Deletes the sessions, sign-in links and passkey requests that can no longer sign anyone in, and returns how
 -- many; app_worker runs it.
 SELECT purge_expired_sign_ins() AS purged;
+
+-- name: RevokeSignIns :one
+-- Run as app_owner by the admin revoke-sign-ins command, for an account someone else took over: ends the person's
+-- sessions, removes their passkeys and single sign-on links, and uses up their unused sign-in links. people is 0
+-- when no one has the address.
+WITH person AS (
+    SELECT p.id FROM people AS p WHERE lower(p.email COLLATE "C") = lower(sqlc.arg(email)::text COLLATE "C")
+), ended AS (
+    DELETE FROM sessions AS s WHERE s.person_id IN (SELECT id FROM person) RETURNING 1
+), removed AS (
+    DELETE FROM passkeys AS k WHERE k.person_id IN (SELECT id FROM person) RETURNING 1
+), unlinked AS (
+    DELETE FROM oidc_identities AS i WHERE i.person_id IN (SELECT id FROM person) RETURNING 1
+), links AS (
+    UPDATE one_time_links AS l SET used_at = now()
+    WHERE l.person_id IN (SELECT id FROM person) AND l.used_at IS NULL
+    RETURNING 1
+)
+SELECT (SELECT count(*) FROM person) AS people, (SELECT count(*) FROM ended) AS sessions,
+    (SELECT count(*) FROM removed) AS passkeys, (SELECT count(*) FROM unlinked) AS accounts;

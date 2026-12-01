@@ -131,3 +131,23 @@ If you did not ask to sign in, ignore this email: no one can sign in without the
 `, code, host, appURL.String(), int(CodeLifetime/time.Minute), host),
 	}
 }
+
+// SecurityNotice returns the email that tells a person a passkey was added to their account, or removed from it,
+// at a time, so that someone who did not do it can act.
+func SecurityNotice(to string, added bool, passkeyName string, at time.Time, appURL *url.URL) Message {
+	subject, what := "A passkey was removed from your account", "removed from"
+	if added {
+		subject, what = "A passkey was added to your account", "added to"
+	}
+
+	return Message{
+		To:      to,
+		Subject: subject,
+		Body: fmt.Sprintf(`A passkey named "%s" was %s your account at %s, on %s.
+
+If you did this, there is nothing to do. If you did not, someone else may be signed in as you: ask an administrator right away to sign you out everywhere.
+
+Your passkeys are listed under Security in your account menu: %s
+`, passkeyName, what, appURL.Host, at.UTC().Format("2 January 2006 at 15:04 UTC"), appURL.JoinPath("settings", "security").String()),
+	}
+}

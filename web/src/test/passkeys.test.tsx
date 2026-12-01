@@ -277,6 +277,53 @@ describe('the Security page', () => {
     expect(api.state.passkeys).toHaveLength(2)
   })
 
+  it('asks the person to sign in again before adding a passkey, when the session is old', async () => {
+    const api = fakeApi()
+    api.state.me = ana
+    api.state.staleSession = true
+    await virtualAuthenticator()
+    const { screen } = await renderApp('/settings/security')
+
+    await screen.getByRole('button', { name: 'Add a passkey' }).click()
+
+    await expect.element(screen.getByText('To change your passkeys, sign in again first', { exact: false })).toBeVisible()
+    await expect
+      .element(screen.getByRole('link', { name: 'Sign in again' }))
+      .toHaveAttribute('href', `/sign-in?again=true&redirect=${encodeURIComponent('/settings/security')}`)
+    expect(screen.getByText("couldn't", { exact: false }).query()).toBeNull()
+    expect(api.state.passkeys).toEqual([])
+  })
+
+  it('asks the person to sign in again before deleting a passkey, when the session is old', async () => {
+    const api = fakeApi()
+    api.state.me = ana
+    await virtualAuthenticator()
+    await seedPasskey(api)
+    api.state.staleSession = true
+    const { screen } = await renderApp('/settings/security')
+
+    await screen.getByRole('button', { name: 'Actions for Chrome on macOS' }).click()
+    await screen.getByRole('menuitem', { name: 'Delete' }).click()
+    const dialog = screen.getByRole('alertdialog', { name: 'Delete “Chrome on macOS”?' })
+    await dialog.getByRole('button', { name: 'Delete passkey' }).click()
+
+    await expect.element(dialog.getByRole('link', { name: 'Sign in again' })).toBeVisible()
+    expect(api.state.passkeys).toHaveLength(1)
+  })
+
+  it('lets a signed-in person sign in again, and goes back to Security', async () => {
+    const api = fakeApi()
+    api.state.me = ana
+    await virtualAuthenticator()
+    await seedPasskey(api)
+    const { screen, router } = await renderApp(`/sign-in?again=true&redirect=${encodeURIComponent('/settings/security')}`)
+
+    await expect.element(screen.getByText('Sign in again to change how you sign in.')).toBeVisible()
+    await screen.getByRole('button', { name: 'Sign in with a passkey' }).click()
+
+    await expect.poll(() => router.state.location.pathname).toBe('/settings/security')
+  })
+
   it('stops offering Add at the most passkeys allowed', async () => {
     const api = fakeApi()
     api.state.me = ana

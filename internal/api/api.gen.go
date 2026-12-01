@@ -77,6 +77,21 @@ func (e MeRole) Valid() bool {
 	}
 }
 
+// Defines values for ProblemCode.
+const (
+	ProblemCodeSignInAgain ProblemCode = "sign-in-again"
+)
+
+// Valid indicates whether the value is a known member of the ProblemCode enum.
+func (e ProblemCode) Valid() bool {
+	switch e {
+	case ProblemCodeSignInAgain:
+		return true
+	default:
+		return false
+	}
+}
+
 // EmailCodeRequest defines model for EmailCodeRequest.
 type EmailCodeRequest struct {
 	// Email The address to send the code to, of at most 254 bytes in UTF-8.
@@ -164,6 +179,9 @@ type PasskeyOptions struct {
 
 // Problem An error, as problem details (RFC 9457).
 type Problem struct {
+	// Code Why, for the few problems the app acts on: sign-in-again means the action changes how the person signs in and needs a sign-in from the last 10 minutes.
+	Code *ProblemCode `json:"code,omitempty"`
+
 	// Detail An explanation of this occurrence, meant to help the client correct the problem.
 	Detail *string `json:"detail,omitempty"`
 
@@ -179,6 +197,9 @@ type Problem struct {
 	// Type A URI reference that identifies the problem type; "about:blank" means the HTTP status code says it all.
 	Type string `json:"type"`
 }
+
+// ProblemCode Why, for the few problems the app acts on: sign-in-again means the action changes how the person signs in and needs a sign-in from the last 10 minutes.
+type ProblemCode string
 
 // Setup defines model for Setup.
 type Setup struct {
@@ -231,6 +252,9 @@ type EmailSignInOff = Problem
 
 // NotFound An error, as problem details (RFC 9457).
 type NotFound = Problem
+
+// SignInAgain An error, as problem details (RFC 9457).
+type SignInAgain = Problem
 
 // SingleSignOnUnavailable An error, as problem details (RFC 9457).
 type SingleSignOnUnavailable = Problem
@@ -878,6 +902,8 @@ type CrossOriginApplicationProblemPlusJSONResponse Problem
 type EmailSignInOffApplicationProblemPlusJSONResponse Problem
 
 type NotFoundApplicationProblemPlusJSONResponse Problem
+
+type SignInAgainApplicationProblemPlusJSONResponse Problem
 
 type SingleSignOnUnavailableResponseHeaders struct {
 	RetryAfter *int
@@ -2266,13 +2292,13 @@ func (response StartPasskeyRegistration401ApplicationProblemPlusJSONResponse) Vi
 }
 
 type StartPasskeyRegistration403ApplicationProblemPlusJSONResponse struct {
-	CrossOriginApplicationProblemPlusJSONResponse
+	SignInAgainApplicationProblemPlusJSONResponse
 }
 
 func (response StartPasskeyRegistration403ApplicationProblemPlusJSONResponse) VisitStartPasskeyRegistrationResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.CrossOriginApplicationProblemPlusJSONResponse); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response.SignInAgainApplicationProblemPlusJSONResponse); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
@@ -2363,13 +2389,13 @@ func (response DeletePasskey401ApplicationProblemPlusJSONResponse) VisitDeletePa
 }
 
 type DeletePasskey403ApplicationProblemPlusJSONResponse struct {
-	CrossOriginApplicationProblemPlusJSONResponse
+	SignInAgainApplicationProblemPlusJSONResponse
 }
 
 func (response DeletePasskey403ApplicationProblemPlusJSONResponse) VisitDeletePasskeyResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.CrossOriginApplicationProblemPlusJSONResponse); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response.SignInAgainApplicationProblemPlusJSONResponse); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/problem+json")

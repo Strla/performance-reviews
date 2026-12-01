@@ -465,8 +465,9 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           description: >-
-            The passkey could not be verified, the registration expired or was not started in this session, or the
-            request came from another site's page
+            The passkey could not be verified, the registration expired or was not started in this session, the
+            request came from another site's page, or the session is older than 10 minutes and the person must sign
+            in again first (code is sign-in-again)
           content:
             application/problem+json:
               schema:
@@ -499,7 +500,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/CrossOrigin"
+          $ref: "#/components/responses/SignInAgain"
         "409":
           description: The person has as many passkeys as allowed
           content:
@@ -559,7 +560,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/CrossOrigin"
+          $ref: "#/components/responses/SignInAgain"
         "404":
           $ref: "#/components/responses/NotFound"
         default:
@@ -631,6 +632,14 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
+    SignInAgain:
+      description: >-
+        The request came from another site's page; or it changes how the person signs in, which needs a sign-in
+        from the last 10 minutes, and the session is older (code is sign-in-again).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
     TooManyRequests:
       description: Too many requests; try again after the seconds Retry-After gives
       headers:
@@ -693,6 +702,13 @@ components:
         instance:
           description: A URI reference that identifies this occurrence.
           type: string
+        code:
+          description: >-
+            Why, for the few problems the app acts on: sign-in-again means the action changes how the person signs
+            in and needs a sign-in from the last 10 minutes.
+          type: string
+          enum:
+            - sign-in-again
     Health:
       type: object
       required:

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
@@ -212,5 +213,53 @@ func TestSendSignInCode(t *testing.T) {
 				t.Errorf("sent %d emails, want %d", len(mailer.sent), test.wantSent)
 			}
 		})
+	}
+}
+
+// The security notice goes to an active person, and names the passkey and what happened to it.
+func TestSendSecurityNotice(t *testing.T) {
+	t.Parallel()
+	postgres := databasetest.Start(t)
+	ctx := t.Context()
+
+	if _, err := database.Migrate(ctx, postgres.Owner); err != nil {
+		t.Fatal(err)
+	}
+	var ana, bo uuid.UUID
+	err := postgres.Owner.QueryRow(ctx, `
+		WITH organization AS (INSERT INTO organizations (name) VALUES ('Example') RETURNING id),
+		ana AS (INSERT INTO people (organization_id, email, name, role) SELECT id, 'ana@example.com', 'Ana', 'admin' FROM organization RETURNING id),
+		bo AS (INSERT INTO people (organization_id, email, name, role, status) SELECT id, 'bo@example.com', 'Bo', 'member', 'deactivated' FROM organization RETURNING id)
+		SELECT (SELECT id FROM ana), (SELECT id FROM bo)`).Scan(&ana, &bo)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mailer := &fakeMailer{}
+	worker := &securityNoticeWorker{queries: db.New(postgres.Worker), mail: mailer, appURL: &url.URL{Scheme: "http", Host: "localhost:8080"}, logger: slog.New(slog.DiscardHandler)}
+	notice := func(person uuid.UUID, change string) error {
+		at := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+		return worker.Work(ctx, &river.Job[SendSecurityNoticeArgs]{JobRow: &rivertype.JobRow{ID: 1, Attempt: 1}, Args: SendSecurityNoticeArgs{PersonID: person, Change: change, PasskeyName: "Phone", At: at}})
+	}
+
+	if err := notice(ana, PasskeyAdded); err != nil {
+		t.Fatal(err)
+	}
+	if err := notice(ana, PasskeyRemoved); err != nil {
+		t.Fatal(err)
+	}
+	if err := notice(bo, PasskeyAdded); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(mailer.sent) != 2 {
+		t.Fatalf("sent %d emails, want 2, none to a deactivated person", len(mailer.sent))
+	}
+	added, removed := mailer.sent[0], mailer.sent[1]
+	if added.To != "ana@example.com" || added.Subject != "A passkey was added to your account" || !strings.Contains(added.Body, `"Phone" was added to your account at localhost:8080, on 1 December 2026 at 09:30 UTC`) {
+		t.Errorf("added: %+v", added)
+	}
+	if removed.Subject != "A passkey was removed from your account" || !strings.Contains(removed.Body, "http://localhost:8080/settings/security") {
+		t.Errorf("removed: %+v", removed)
 	}
 }
