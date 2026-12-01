@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -44,6 +45,12 @@ var (
 	// authSettings are the request pool's, under a name of its own in pg_stat_activity.
 	authSettings = withSetting(requestSettings, "application_name", "performance-reviews auth")
 
+	// workerSettings only name the pool: a job may run longer than a request, and app_worker's role settings
+	// already end a transaction left idle.
+	workerSettings = map[string]string{
+		"application_name": "performance-reviews worker",
+	}
+
 	// ownerSettings make a migration that waits behind a running request give up instead of queueing every
 	// later query on the same table behind it. Migrations themselves may take as long as they need.
 	ownerSettings = map[string]string{
@@ -61,6 +68,11 @@ func OpenRequestPool(ctx context.Context, url string) (*pgxpool.Pool, error) {
 // steps are short single statements, so it gets the request pool's limits.
 func OpenAuthPool(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	return open(ctx, url, authSettings)
+}
+
+// OpenWorkerPool connects as the app_worker role that runs background jobs.
+func OpenWorkerPool(ctx context.Context, url string) (*pgxpool.Pool, error) {
+	return open(ctx, url, workerSettings)
 }
 
 func withSetting(settings map[string]string, name, value string) map[string]string {
@@ -129,18 +141,29 @@ func optionSettings(options string) map[string]bool {
 	return names
 }
 
+// appMigrations returns the app's migrations: the SQL files, and River's job queue as a Go migration that runs
+// on pool. Every goose provider must know both, or it would take River's version for one it never heard of.
+func appMigrations(pool *pgxpool.Pool) (fs.FS, goose.ProviderOption, error) {
+	files, err := fs.Sub(migrationFiles, "migrations")
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return files, goose.WithGoMigrations(riverMigration(pool)), nil
+}
+
 // Migrate applies every migration that has not run yet and returns the versions it applied. The pool must
 // connect as the role that owns the tables.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) ([]int64, error) {
-	migrations, err := fs.Sub(migrationFiles, "migrations")
+	files, river, err := appMigrations(pool)
 	if err != nil {
 		return nil, err
 	}
 
-	return migrate(ctx, pool, migrations)
+	return migrate(ctx, pool, files, river)
 }
 
-func migrate(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS) (applied []int64, err error) {
+func migrate(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS, options ...goose.ProviderOption) (applied []int64, err error) {
 	db := stdlib.OpenDBFromPool(pool)
 	defer func() {
 		err = errors.Join(err, db.Close())
@@ -153,7 +176,7 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS) (applied
 		return nil, fmt.Errorf("prepare migration lock: %w", err)
 	}
 
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations, goose.WithSessionLocker(locker))
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations, append(options, goose.WithSessionLocker(locker))...)
 	if err != nil {
 		return nil, fmt.Errorf("prepare migrations: %w", err)
 	}
@@ -188,15 +211,15 @@ func CheckOwnerRole(ctx context.Context, pool *pgxpool.Pool) error {
 
 // CheckMigrated returns an error unless every migration has been applied.
 func CheckMigrated(ctx context.Context, pool *pgxpool.Pool) error {
-	migrations, err := fs.Sub(migrationFiles, "migrations")
+	files, river, err := appMigrations(pool)
 	if err != nil {
 		return err
 	}
 
-	return checkMigrated(ctx, pool, migrations)
+	return checkMigrated(ctx, pool, files, river)
 }
 
-func checkMigrated(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS) (err error) {
+func checkMigrated(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS, options ...goose.ProviderOption) (err error) {
 	// Without this check, goose would try to create its version table and fail after several retries.
 	var versionTableExists bool
 	if err := pool.QueryRow(ctx, "SELECT to_regclass('goose_db_version') IS NOT NULL").Scan(&versionTableExists); err != nil {
@@ -211,7 +234,7 @@ func checkMigrated(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS) (e
 		err = errors.Join(err, db.Close())
 	}()
 
-	pending, err := hasPending(ctx, db, migrations)
+	pending, err := hasPending(ctx, db, migrations, options...)
 	if err != nil {
 		return fmt.Errorf("check migrations (the database role must be able to read goose_db_version): %w", err)
 	}
@@ -222,33 +245,42 @@ func checkMigrated(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS) (e
 	return nil
 }
 
-func hasPending(ctx context.Context, db *sql.DB, migrations fs.FS) (bool, error) {
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations)
+// hasPending reports whether any migration has not been applied, also one older than the newest applied,
+// which goose's HasPending reports as an error instead.
+func hasPending(ctx context.Context, db *sql.DB, migrations fs.FS, options ...goose.ProviderOption) (bool, error) {
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations, options...)
 	if err != nil {
 		return false, err
 	}
 
-	return provider.HasPending(ctx)
+	statuses, err := provider.Status(ctx)
+	if err != nil {
+		return false, err
+	}
+
+	return slices.ContainsFunc(statuses, func(status *goose.MigrationStatus) bool {
+		return status.State == goose.StatePending
+	}), nil
 }
 
 // SchemaVersions returns the version of the database's schema, the last migration applied, and of the newest
 // migration in this binary. A database ahead of the binary means an older release runs on a newer schema.
 func SchemaVersions(ctx context.Context, pool *pgxpool.Pool) (database, app int64, err error) {
-	migrations, err := fs.Sub(migrationFiles, "migrations")
+	files, river, err := appMigrations(pool)
 	if err != nil {
 		return 0, 0, err
 	}
 
-	return schemaVersions(ctx, pool, migrations)
+	return schemaVersions(ctx, pool, files, river)
 }
 
-func schemaVersions(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS) (database, app int64, err error) {
+func schemaVersions(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS, options ...goose.ProviderOption) (database, app int64, err error) {
 	db := stdlib.OpenDBFromPool(pool)
 	defer func() {
 		err = errors.Join(err, db.Close())
 	}()
 
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations)
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations, options...)
 	if err != nil {
 		return 0, 0, fmt.Errorf("prepare migrations: %w", err)
 	}
@@ -276,6 +308,12 @@ func CheckRequestRole(ctx context.Context, pool *pgxpool.Pool) error {
 // more than its grants allow; see checkLimitedRole.
 func CheckAuthRole(ctx context.Context, pool *pgxpool.Pool) error {
 	return checkLimitedRole(ctx, pool, authRole, "DATABASE_AUTH_URL")
+}
+
+// CheckWorkerRole returns an error unless the pool connects as app_worker, and as a role that can see and change
+// no more than its grants allow; see checkLimitedRole.
+func CheckWorkerRole(ctx context.Context, pool *pgxpool.Pool) error {
+	return checkLimitedRole(ctx, pool, workerRole, "DATABASE_WORKER_URL")
 }
 
 // checkLimitedRole returns an error if the pool's role is not want, or could see or change more than its

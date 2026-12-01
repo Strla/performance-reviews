@@ -35,3 +35,8 @@ SELECT p.id, p.name, p.email, p.role, o.name AS organization_name
 FROM people AS p
 JOIN organizations AS o ON o.id = p.organization_id
 WHERE p.id = current_person_id();
+
+-- name: PurgeExpiredSignIns :one
+-- Deletes the sessions, sign-in links and passkey requests that can no longer sign anyone in, and returns how
+-- many; app_worker runs it.
+SELECT purge_expired_sign_ins() AS purged;

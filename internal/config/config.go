@@ -20,6 +20,8 @@ type Config struct {
 	DatabaseURL string
 	// DatabaseAuthURL connects as the app_auth role, which starts the session of a verified passkey sign-in.
 	DatabaseAuthURL string
+	// DatabaseWorkerURL connects as the app_worker role, which runs background jobs.
+	DatabaseWorkerURL string
 	// DatabaseOwnerURL connects as the app_owner role, which owns the tables and runs migrations.
 	DatabaseOwnerURL string
 }
@@ -27,11 +29,12 @@ type Config struct {
 // Load reads the configuration from the environment, filling in defaults.
 func Load() Config {
 	return Config{
-		ListenAddr:       getenv("APP_LISTEN_ADDR", ":8080"),
-		AppURL:           os.Getenv("APP_URL"),
-		DatabaseURL:      os.Getenv("DATABASE_URL"),
-		DatabaseAuthURL:  os.Getenv("DATABASE_AUTH_URL"),
-		DatabaseOwnerURL: os.Getenv("DATABASE_OWNER_URL"),
+		ListenAddr:        getenv("APP_LISTEN_ADDR", ":8080"),
+		AppURL:            os.Getenv("APP_URL"),
+		DatabaseURL:       os.Getenv("DATABASE_URL"),
+		DatabaseAuthURL:   os.Getenv("DATABASE_AUTH_URL"),
+		DatabaseWorkerURL: os.Getenv("DATABASE_WORKER_URL"),
+		DatabaseOwnerURL:  os.Getenv("DATABASE_OWNER_URL"),
 	}
 }
 

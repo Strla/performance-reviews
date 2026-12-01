@@ -24,14 +24,16 @@ import (
 	"github.com/strla/performance-reviews/internal/database"
 	"github.com/strla/performance-reviews/internal/database/db"
 	"github.com/strla/performance-reviews/internal/httpserver"
+	"github.com/strla/performance-reviews/internal/jobs"
 	"github.com/strla/performance-reviews/web"
 )
 
 const usage = `Usage: performance-reviews <command>
 
 Commands:
-  serve                     serve the app at APP_URL as the app_api role (DATABASE_URL), and start the
-                            sessions of passkey sign-ins as the app_auth role (DATABASE_AUTH_URL);
+  serve                     serve the app at APP_URL as the app_api role (DATABASE_URL), start the
+                            sessions of passkey sign-ins as the app_auth role (DATABASE_AUTH_URL), and
+                            run background jobs as the app_worker role (DATABASE_WORKER_URL);
                             migrations must have run. While there is no organization, it logs a link
                             that sets one up.
   migrate                   run database migrations as the app_owner role (DATABASE_OWNER_URL) and exit
@@ -138,6 +140,20 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		return err
 	}
 
+	if cfg.DatabaseWorkerURL == "" {
+		return errors.New("DATABASE_WORKER_URL is not set")
+	}
+
+	workerPool, err := database.OpenWorkerPool(ctx, cfg.DatabaseWorkerURL)
+	if err != nil {
+		return err
+	}
+	defer workerPool.Close()
+
+	if err := database.CheckWorkerRole(ctx, workerPool); err != nil {
+		return err
+	}
+
 	store := database.NewStore(pool)
 	if err := logSetupLink(ctx, store, appURL, logger); err != nil {
 		return err
@@ -177,30 +193,64 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		return fmt.Errorf("listen on %s: %w", cfg.ListenAddr, err)
 	}
 
+	worker, err := jobs.NewClient(workerPool, logger)
+	if err != nil {
+		return errors.Join(err, listener.Close())
+	}
+	// The signal that ends ctx starts the worker's stop too.
+	if err := worker.Start(ctx); err != nil {
+		return errors.Join(fmt.Errorf("start the job worker: %w", err), listener.Close())
+	}
+
 	serveErr := make(chan error, 1)
 	go func() {
 		serveErr <- server.Serve(listener)
 	}()
 	logger.Info("listening", "addr", listener.Addr().String())
 
+	var serveFailed error
 	select {
-	case err := <-serveErr:
-		return err
+	case serveFailed = <-serveErr:
 	case <-ctx.Done():
+		logger.Info("shutting down")
 	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	logger.Info("shutting down")
-	if err := server.Shutdown(shutdownCtx); err != nil {
-		// Requests still running would hold their database connections, and closing the pools waits for
-		// those; closing the connections cancels the requests, within compose's 20 s stop grace period.
-		logger.Warn("requests did not finish in time; closing their connections", "error", err)
-		return errors.Join(err, server.Close())
+	// The server and the worker stop side by side; each must let go of its connections before the deferred
+	// pool closes return.
+	stopped := make(chan error, 1)
+	go func() {
+		stopped <- stopJobs(shutdownCtx, worker, logger)
+	}()
+
+	var shutdownErr error
+	if serveFailed == nil {
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			// Requests still running would hold their database connections, and closing the pools waits for
+			// those; closing the connections cancels the requests, within compose's 20 s stop grace period.
+			logger.Warn("requests did not finish in time; closing their connections", "error", err)
+			shutdownErr = errors.Join(err, server.Close())
+		}
 	}
 
-	return nil
+	return errors.Join(serveFailed, shutdownErr, <-stopped)
+}
+
+// stopJobs stops the job worker: it takes no more jobs, and running ones are cancelled after the soft-stop
+// timeout. Should they still not return before ctx ends, it cancels them at once and waits a little longer.
+func stopJobs(ctx context.Context, worker *jobs.Client, logger *slog.Logger) error {
+	err := worker.Stop(ctx)
+	if err == nil {
+		return nil
+	}
+
+	logger.Warn("background jobs did not stop in time; cancelling them", "error", err)
+	cancelCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	return errors.Join(err, worker.StopAndCancel(cancelCtx))
 }
 
 // logSetupLink logs a link that sets up the organization and its first admin, while there is none. Anyone
