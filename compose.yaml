@@ -7,6 +7,13 @@ name: performance-reviews
 x-logging: &logging
   driver: local
 
+# The binary writes no files and listens above port 1024, so it runs on a read-only filesystem with no Linux
+# capabilities, and nothing it starts can gain privileges.
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
 services:
   app:
     # `make e2e` builds its own image, so a branch under test never replaces the image this stack runs.
@@ -18,6 +25,7 @@ services:
       pull: true
     restart: unless-stopped
     logging: *logging
+    <<: *hardening
     environment:
       APP_URL: ${APP_URL:-http://localhost:8080}
       DATABASE_URL: postgres://app_api:${APP_DB_API_PASSWORD}@db:5432/app?sslmode=disable
@@ -47,6 +55,7 @@ services:
     pull_policy: never
     command: ["migrate"]
     logging: *logging
+    <<: *hardening
     environment:
       APP_URL: ${APP_URL:-http://localhost:8080}
       DATABASE_OWNER_URL: postgres://app_owner:${APP_DB_OWNER_PASSWORD}@db:5432/app?sslmode=disable
@@ -58,6 +67,9 @@ services:
     image: postgres:19-alpine
     restart: unless-stopped
     logging: *logging
+    # The entrypoint starts as root to set file owners, then switches to the postgres user, so the database keeps
+    # its capabilities; no-new-privileges still applies, since it switches without running a setuid program.
+    security_opt: ["no-new-privileges:true"]
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example)}
       POSTGRES_DB: app
@@ -75,6 +87,9 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    # The image stops Postgres with SIGINT, a fast shutdown that ends sessions and writes a checkpoint. Docker's
+    # default 10 seconds can cut the checkpoint short, and the next start then has to recover.
+    stop_grace_period: 60s
 
 volumes:
   db-data:

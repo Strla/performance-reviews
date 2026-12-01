@@ -24,8 +24,8 @@ Self-hosted, open-source performance reviews, 1:1s, goals and feedback, installe
 - Passkeys: signing in with one without typing a user name, a suggestion to create one right after setup or a sign-in link, and a Security page (from the account menu) to add, rename and delete them. They use the browser's own WebAuthn JSON helpers (Chrome and Edge 129, Firefox 119, Safari 18.4); older browsers keep sign-in links. go-webauthn checks every response; each ceremony is stored on the server for 5 minutes and can be finished once. Only a separate database role, `app_auth`, may start the session of a passkey sign-in that the server verified, so injected SQL through the request role cannot sign in as anyone.
 - Setup and sign-in pages, and a signed-in shell with a sidebar, the account menu and light, dark or system themes; every string translatable, and status colours (on track, at risk, behind, recognition, inactive) as named theme tokens.
 - Row-level security on people and organizations. The database works out the current person from the session itself: the server passes the session's token hash, never a person's id, and the request role cannot read sessions or links, so injected SQL cannot pick whom to act as. It could still reuse the hash of the request it runs in, and a database that logs statements with their parameters records the hashes, so such logs need the same care as the database.
-- Security headers (strict Content-Security-Policy, nosniff, no referrer), read and write timeouts, body limits, JSON request logs.
-- Tests against a real Postgres in Docker, frontend tests in a real Chromium with axe-core accessibility checks of every screen in both themes, end-to-end tests of setup, sign-out, link sign-in and passkeys (with Chromium's virtual authenticator) against the built image that fails on any console error or Content-Security-Policy violation, CI with the race detector, golangci-lint, govulncheck, actionlint, oxlint, `pnpm audit`, checks that generated code, `go.mod` and the versions across files agree, and a smoke test that builds the image, starts it with Postgres and loads the page. A weekly workflow audits every frontend dependency.
+- Security headers (strict Content-Security-Policy, nosniff, no referrer), read and write timeouts, body limits, JSON request logs. In compose, the app runs on a read-only filesystem without Linux capabilities.
+- Tests against a real Postgres in Docker, frontend tests in a real Chromium with axe-core accessibility checks of every screen in both themes, end-to-end tests of setup, sign-out, link sign-in and passkeys (with Chromium's virtual authenticator) against the built image that fails on any console error or Content-Security-Policy violation, CI with the race detector, golangci-lint, govulncheck, actionlint, oxlint, `pnpm audit`, checks that generated code, `go.mod` and the versions across files agree, and a smoke test that builds the image, starts it with Postgres and loads the page. A weekly workflow audits every frontend dependency and checks the Go code and its tools with govulncheck.
 
 ## Target architecture
 
@@ -56,11 +56,11 @@ flowchart LR
 Requires Docker.
 
 ```bash
-cp -n .env.example .env
+[ -f .env ] || cp .env.example .env
 docker compose up --build
 ```
 
-The app runs at http://localhost:8080; to publish it on another port, set `APP_PORT` in `.env` and `APP_URL` to match, such as `APP_PORT=8081` and `APP_URL=http://localhost:8081`. `cp -n` never overwrites an existing `.env`.
+The app runs at http://localhost:8080; to publish it on another port, set `APP_PORT` in `.env` and `APP_URL` to match, such as `APP_PORT=8081` and `APP_URL=http://localhost:8081`. The first line never overwrites an existing `.env`.
 
 While there is no organization, the app logs a setup link that creates the organization and its first admin; open it to set up and sign in. It works once and for an hour. `docker compose logs app` shows it, and `docker compose run --rm migrate admin setup-link` prints a new one. For anything beyond trying it out, replace the passwords in `.env` with your own (`openssl rand -hex 24`) before the first start: they go into connection URLs, so keep them to letters and digits, because characters such as `@ / # % $` break the URLs or compose's variable substitution.
 
@@ -159,7 +159,7 @@ With your own Postgres, add `APP_DB_AUTH_PASSWORD` to `bootstrap.env`, run the s
 The setup script only runs on a new volume. If you used compose before the roles existed, recreate the volume once. This deletes the database and all its data. Every compose command, `down` included, needs the passwords, so create `.env` first:
 
 ```bash
-cp -n .env.example .env
+[ -f .env ] || cp .env.example .env
 docker compose down --volumes
 ```
 
@@ -168,7 +168,7 @@ docker compose down --volumes
 Requires Go 1.27 (the go command fetches the 1.27.4 toolchain that `go.mod` asks for), Node 26 (the version in `.nvmrc`, so `nvm use` picks it), pnpm 12 (it switches to the version in `web/package.json`), Docker and [golangci-lint v2.15.0](https://golangci-lint.run/docs/welcome/install/) for `make lint`.
 
 ```bash
-cp -n .env.example .env
+[ -f .env ] || cp .env.example .env
 make web                                  # build the frontend into web/dist
 docker compose up db -d                   # start Postgres only, on 127.0.0.1:55432 (DB_PORT in .env)
 set -a && . ./.env && set +a
@@ -186,10 +186,13 @@ sqlc reads the migrations as its schema and parses them with the PostgreSQL 17 g
 
 | Command | What it does |
 | --- | --- |
-| `make test` | Go tests with the race detector, then the frontend tests; database tests start Postgres in Docker, and without Docker they are skipped (in CI they fail) |
+| `make up` / `make down` | start the whole stack with compose, building the image first / stop it, keeping the database |
+| `make web` | build the frontend into `web/dist`, which the binary embeds |
+| `make run` | frontend plus binary, then `migrate` and `serve` outside Docker; export `.env` first, as above |
+| `make test` | Go tests with the race detector, then the frontend tests; each Go package's database tests share one Postgres in Docker, with a database of their own per test, and without Docker they are skipped (in CI they fail) |
 | `make e2e` | builds its own image (`performance-reviews-e2e:local`) and runs the end-to-end tests against a throwaway stack (project `performance-reviews-e2e`, port 18080), removed afterwards, with the stack's logs printed when a test fails; the development stack's image and database are never touched |
-| `make lint` | golangci-lint, actionlint, `make check-versions` (Node, Go, pnpm and Postgres versions agree across files) and oxlint |
-| `make vuln` | govulncheck |
+| `make lint` | `make actionlint` (the workflow files), `make check-versions` (Node, Go, pnpm and Postgres versions agree across files), golangci-lint and oxlint |
+| `make vuln` | govulncheck on the Go code |
 | `make generate` | regenerate the Go server code and the TypeScript client after editing `api/openapi.yaml`, and the query code after editing a migration or a query in `internal/database/queries/` (run `make web` once first) |
 | `make build` | frontend plus a static binary in `bin/` |
 
@@ -226,4 +229,4 @@ web/src/routes/                  pages, one file per route (TanStack Router)
 
 ## Licence
 
-[AGPL-3.0-only](LICENSE). To report a security issue, see [SECURITY.md](SECURITY.md).
+[AGPL-3.0-only](LICENSE). To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md); to report a security issue, see [SECURITY.md](SECURITY.md).

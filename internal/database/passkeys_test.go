@@ -565,10 +565,10 @@ func TestPasskeySignInAsAuth(t *testing.T) {
 }
 
 // An install bootstrapped before passkeys has no app_auth role; the migration says how to add it, and running
-// the bootstrap script again lets it through.
+// the bootstrap script again lets it through. Dropping the role changes the whole server, so the test has its own.
 func TestPasskeyMigrationNeedsTheAuthRole(t *testing.T) {
 	t.Parallel()
-	database := databasetest.Start(t)
+	database := databasetest.StartServer(t)
 	ctx := t.Context()
 
 	database.Auth.Close()

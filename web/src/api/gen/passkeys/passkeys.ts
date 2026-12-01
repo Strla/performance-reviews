@@ -23,6 +23,7 @@ import type {
 import { Passkey, PasskeyOptions } from "../model";
 import type {
   BadRequestResponse,
+  CrossOriginResponse,
   NewPasskey,
   NotFoundResponse,
   PasskeyAssertion,
@@ -142,7 +143,7 @@ export const getStartPasskeySignInMutationKey = () =>
 
 export const getStartPasskeySignInMutationOptions = <
   TError = globalThis.Error & {
-    info?: Problem | UnexpectedErrorResponse;
+    info?: CrossOriginResponse | Problem | UnexpectedErrorResponse;
     status?: number;
   },
   TContext = unknown,
@@ -184,7 +185,7 @@ export type StartPasskeySignInMutationResult = NonNullable<
 >;
 
 export type StartPasskeySignInMutationError = globalThis.Error & {
-  info?: Problem | UnexpectedErrorResponse;
+  info?: CrossOriginResponse | Problem | UnexpectedErrorResponse;
   status?: number;
 };
 
@@ -194,7 +195,7 @@ export type StartPasskeySignInMutationError = globalThis.Error & {
  */
 export const useStartPasskeySignIn = <
   TError = globalThis.Error & {
-    info?: Problem | UnexpectedErrorResponse;
+    info?: CrossOriginResponse | Problem | UnexpectedErrorResponse;
     status?: number;
   },
   TContext = unknown,
@@ -721,7 +722,11 @@ export const getStartPasskeyRegistrationMutationKey = () =>
 
 export const getStartPasskeyRegistrationMutationOptions = <
   TError = globalThis.Error & {
-    info?: UnauthorizedResponse | Problem | UnexpectedErrorResponse;
+    info?:
+      | UnauthorizedResponse
+      | CrossOriginResponse
+      | Problem
+      | UnexpectedErrorResponse;
     status?: number;
   },
   TContext = unknown,
@@ -763,7 +768,11 @@ export type StartPasskeyRegistrationMutationResult = NonNullable<
 >;
 
 export type StartPasskeyRegistrationMutationError = globalThis.Error & {
-  info?: UnauthorizedResponse | Problem | UnexpectedErrorResponse;
+  info?:
+    | UnauthorizedResponse
+    | CrossOriginResponse
+    | Problem
+    | UnexpectedErrorResponse;
   status?: number;
 };
 
@@ -773,7 +782,11 @@ export type StartPasskeyRegistrationMutationError = globalThis.Error & {
  */
 export const useStartPasskeyRegistration = <
   TError = globalThis.Error & {
-    info?: UnauthorizedResponse | Problem | UnexpectedErrorResponse;
+    info?:
+      | UnauthorizedResponse
+      | CrossOriginResponse
+      | Problem
+      | UnexpectedErrorResponse;
     status?: number;
   },
   TContext = unknown,
@@ -857,6 +870,7 @@ export const getRenamePasskeyMutationOptions = <
     info?:
       | BadRequestResponse
       | UnauthorizedResponse
+      | CrossOriginResponse
       | NotFoundResponse
       | UnexpectedErrorResponse;
     status?: number;
@@ -905,6 +919,7 @@ export type RenamePasskeyMutationError = globalThis.Error & {
   info?:
     | BadRequestResponse
     | UnauthorizedResponse
+    | CrossOriginResponse
     | NotFoundResponse
     | UnexpectedErrorResponse;
   status?: number;
@@ -920,6 +935,7 @@ export const useRenamePasskey = <
     info?:
       | BadRequestResponse
       | UnauthorizedResponse
+      | CrossOriginResponse
       | NotFoundResponse
       | UnexpectedErrorResponse;
     status?: number;
@@ -985,7 +1001,11 @@ export const getDeletePasskeyMutationKey = () => ["deletePasskey"] as const;
 
 export const getDeletePasskeyMutationOptions = <
   TError = globalThis.Error & {
-    info?: UnauthorizedResponse | NotFoundResponse | UnexpectedErrorResponse;
+    info?:
+      | UnauthorizedResponse
+      | CrossOriginResponse
+      | NotFoundResponse
+      | UnexpectedErrorResponse;
     status?: number;
   },
   TContext = unknown,
@@ -1029,7 +1049,11 @@ export type DeletePasskeyMutationResult = NonNullable<
 >;
 
 export type DeletePasskeyMutationError = globalThis.Error & {
-  info?: UnauthorizedResponse | NotFoundResponse | UnexpectedErrorResponse;
+  info?:
+    | UnauthorizedResponse
+    | CrossOriginResponse
+    | NotFoundResponse
+    | UnexpectedErrorResponse;
   status?: number;
 };
 export type DeletePasskeyMutationVariables = { passkeyId: string };
@@ -1040,7 +1064,11 @@ export type DeletePasskeyMutationVariables = { passkeyId: string };
  */
 export const useDeletePasskey = <
   TError = globalThis.Error & {
-    info?: UnauthorizedResponse | NotFoundResponse | UnexpectedErrorResponse;
+    info?:
+      | UnauthorizedResponse
+      | CrossOriginResponse
+      | NotFoundResponse
+      | UnexpectedErrorResponse;
     status?: number;
   },
   TContext = unknown,

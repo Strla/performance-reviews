@@ -22,6 +22,7 @@ import type {
 
 import { EndedSessions, Me } from "../model";
 import type {
+  CrossOriginResponse,
   EndedSessionsOutput,
   MeOutput,
   UnauthorizedResponse,
@@ -271,7 +272,7 @@ export const getSignOutOtherSessionsMutationKey = () =>
 
 export const getSignOutOtherSessionsMutationOptions = <
   TError = globalThis.Error & {
-    info?: UnauthorizedResponse | UnexpectedErrorResponse;
+    info?: UnauthorizedResponse | CrossOriginResponse | UnexpectedErrorResponse;
     status?: number;
   },
   TContext = unknown,
@@ -313,7 +314,7 @@ export type SignOutOtherSessionsMutationResult = NonNullable<
 >;
 
 export type SignOutOtherSessionsMutationError = globalThis.Error & {
-  info?: UnauthorizedResponse | UnexpectedErrorResponse;
+  info?: UnauthorizedResponse | CrossOriginResponse | UnexpectedErrorResponse;
   status?: number;
 };
 
@@ -323,7 +324,7 @@ export type SignOutOtherSessionsMutationError = globalThis.Error & {
  */
 export const useSignOutOtherSessions = <
   TError = globalThis.Error & {
-    info?: UnauthorizedResponse | UnexpectedErrorResponse;
+    info?: UnauthorizedResponse | CrossOriginResponse | UnexpectedErrorResponse;
     status?: number;
   },
   TContext = unknown,

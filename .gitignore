@@ -1,6 +1,8 @@
 /bin/
 /coverage.out
 .env
+# Vite's local env files, such as web/.env.local, may hold secrets.
+*.local
 
 /web/node_modules/
 /web/dist/*

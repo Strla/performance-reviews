@@ -1,7 +1,8 @@
 name: Audit
 
-# Dependabot raises no alerts for pnpm 12 lockfiles, and CI blocks merges only on high and critical
-# advisories, so this reports every advisory once a week even when nothing is pushed.
+# Checks the dependencies once a week, even when nothing is pushed, for advisories published since: every
+# frontend advisory, where CI blocks merges only on high and critical ones, and Go vulnerabilities in the code
+# and its tools, standard library included, which Dependabot does not report.
 on:
   schedule:
     - cron: "0 6 * * 1"
@@ -29,3 +30,22 @@ jobs:
 
       - name: Audit all frontend dependencies at every severity
         run: cd web && pnpm audit
+
+  govulncheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Check the app and the tools in go.mod for known vulnerabilities
+        run: go tool govulncheck ./... tool
+
+      - name: Check sqlc and actionlint for known vulnerabilities
+        run: go tool govulncheck -C tools tool
