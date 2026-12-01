@@ -35,6 +35,12 @@ export function fakeApi() {
     passkeys: [] as FakePasskey[],
     passkeySignInBusy: false,
     otherSessions: 0,
+    // Email codes: whether the server sends them, the code it sent last, and how it answers.
+    emailCodes: false,
+    sentCode: null as string | null,
+    codeRequestsRefused: false,
+    codeGone: false,
+    codeTriesLocked: false,
     userHandle: randomId(32),
     requests: [] as { method: string; path: string; body: unknown }[],
   }
@@ -66,6 +72,24 @@ export function fakeApi() {
     }
 
     switch (`${method} ${path}`) {
+      case 'GET /api/auth/methods':
+        return Response.json({ emailCode: state.emailCodes })
+      case 'POST /api/auth/email-code': {
+        if (!state.emailCodes) return problem(503, 'Service Unavailable')
+        if (state.codeRequestsRefused) return problem(429, 'Too Many Requests')
+        // The server answers the same for any address; only Ana's gets a code.
+        if ((body as { email: string }).email.toLowerCase() === ana.email) state.sentCode = '482913'
+        return new Response(null, { status: 202 })
+      }
+      case 'POST /api/auth/email-code/sign-in': {
+        if (!state.emailCodes) return problem(503, 'Service Unavailable')
+        if (state.codeTriesLocked) return problem(429, 'Too Many Requests')
+        if (state.codeGone || !state.sentCode) return problem(410, 'Gone')
+        if ((body as { code: string }).code !== state.sentCode) return problem(403, 'Forbidden')
+        state.sentCode = null
+        state.me = ana
+        return new Response(null, { status: 204 })
+      }
       case 'POST /api/auth/passkey/options':
         if (state.passkeySignInBusy) return problem(503, 'Service Unavailable')
         return Response.json({ publicKey: { challenge: randomId(32), rpId: location.hostname, userVerification: 'required', timeout: 60_000 } })

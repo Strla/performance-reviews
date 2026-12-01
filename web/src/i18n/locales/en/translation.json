@@ -57,7 +57,33 @@
     "sessionNotKept": "You were signed in, but this browser did not keep the session. Allow cookies for this site and try again.",
     "passkey": "Sign in with a passkey",
     "passkeyBody": "Use a passkey saved on this device, on your phone or on a security key.",
-    "noPasskey": "No passkey yet? Ask an administrator for a sign-in link. Links work once and expire after 15 minutes."
+    "noPasskey": "No passkey yet? Ask an administrator for a sign-in link. Links work once and expire after 15 minutes.",
+    "email": {
+      "body": "Enter your email address and we will send you a sign-in code, or use a passkey.",
+      "label": "Email",
+      "submit": "Email me a code",
+      "or": "or",
+      "invalid": "Enter an email address such as name@example.com.",
+      "tooMany": "Too many codes were asked for. Wait a few minutes and try again.",
+      "off": "Signing in by email is not available here. Sign in with a passkey, or ask an administrator for a sign-in link.",
+      "lostAccess": "Lost access? Ask an administrator for a sign-in link."
+    },
+    "code": {
+      "title": "Check your email",
+      "body": "If {{email}} belongs to an account here, we sent it a 6-digit code. It works for 10 minutes, in this browser.",
+      "label": "Code",
+      "description": "The 6 digits from the email.",
+      "submit": "Sign in",
+      "format": "Enter the 6-digit code from the email.",
+      "wrong": "That code is not right. Check the email and try again.",
+      "gone": "This code can no longer be used. Send a new code.",
+      "tooMany": "Too many tries. Try again later, or sign in another way.",
+      "resend": "Send a new code",
+      "resendWait": "No email? Check your spam folder. You can ask for a new code a minute after the last one.",
+      "resent": "We sent a new code. Use the newest one.",
+      "resendTooMany": "You asked for a code a moment ago. Wait a minute before asking again.",
+      "otherEmail": "Use a different email"
+    }
   },
   "home": {
     "title": "Home",
@@ -105,7 +131,7 @@
     "prompt": {
       "pageTitle": "Create a passkey",
       "title": "Create a passkey",
-      "body": "Next time, sign in with your fingerprint, face or screen lock instead of waiting for a sign-in link.",
+      "body": "Next time, sign in with your fingerprint, face or screen lock without a code or a link.",
       "create": "Create a passkey",
       "notNow": "Not now",
       "readyTitle": "Your passkey is ready",

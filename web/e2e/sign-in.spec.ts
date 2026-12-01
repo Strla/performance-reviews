@@ -79,9 +79,10 @@ test('the admin creates a passkey after a sign-in link, signs in with it, and de
     await expect(passkeyRow()).toContainText('Not used yet')
   })
 
-  await test.step('sign out and sign back in with the passkey', async () => {
-    await signOut(page)
-    await page.getByRole('button', { name: 'Sign in with a passkey' }).click()
+  await test.step('sign out, and the email field\'s passkey suggestions sign her back in', async () => {
+    // Chromium's virtual authenticator answers the field's suggestions at once, as if she picked her passkey.
+    await page.getByRole('button', { name: /Ana Kovač/ }).click()
+    await page.getByRole('menuitem', { name: 'Sign out' }).click()
 
     await expect(page.getByRole('heading', { name: 'Welcome, Ana Kovač' })).toBeVisible()
     await page.goto('/settings/security')
@@ -98,13 +99,18 @@ test('the admin creates a passkey after a sign-in link, signs in with it, and de
     await expect(page.getByText('No passkeys yet')).toBeVisible()
 
     await signOut(page)
-    // The authenticator still has the passkey, so the browser offers it and the server refuses it.
+    // The authenticator still has the passkey: the field's suggestions offer it and the server refuses it,
+    // once. The button sends it again, and its failure offers the suggestions once more, which the virtual
+    // authenticator answers at once, where a person would have to pick it: three refusals, then no more.
+    await expect(page.getByText("This passkey couldn't sign you in", { exact: false })).toBeVisible()
     await page.getByRole('button', { name: 'Sign in with a passkey' }).click()
     await expect(page.getByText("This passkey couldn't sign you in", { exact: false })).toBeVisible()
 
-    // Chromium logs the refusal, a 403, as a failed resource load; that one was expected.
+    // Chromium logs each refusal, a 403, as a failed resource load; those three were expected.
     const refusal = (problem: string) => problem.includes('status of 403') && problem.includes('/api/auth/passkey')
-    expect(browserProblems.filter(refusal)).toHaveLength(1)
+    await expect.poll(() => browserProblems.filter(refusal)).toHaveLength(3)
+    await page.waitForTimeout(1000)
+    expect(browserProblems.filter(refusal)).toHaveLength(3)
     browserProblems.splice(0, browserProblems.length, ...browserProblems.filter((problem) => !refusal(problem)))
   })
 })
@@ -114,3 +120,44 @@ async function signOut(page: Page) {
   await page.getByRole('menuitem', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/sign-in$/)
 }
+
+// Mailpit catches the stack's email; its API gives the tests the codes the app sends.
+const mailpit = process.env.E2E_MAILPIT_URL
+
+async function latestCode(page: Page, to: string): Promise<string> {
+  const search = await page.request.get(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`)
+  const { messages } = (await search.json()) as { messages: { ID: string }[] }
+  if (messages.length === 0) return ''
+
+  const message = await page.request.get(`${mailpit}/api/v1/message/${messages[0]!.ID}`)
+  const { Text } = (await message.json()) as { Text: string }
+  return /^(\d{6}) is your sign-in code/.exec(Text)?.[1] ?? ''
+}
+
+test('the admin signs in with a code sent by email', async ({ page }) => {
+  test.skip(!mailpit, 'Set E2E_MAILPIT_URL to the stack’s Mailpit, as make e2e and CI do.')
+  await addVirtualAuthenticator(page)
+  await page.request.delete(`${mailpit}/api/v1/messages`)
+
+  await test.step('ask for a code', async () => {
+    await page.goto('/sign-in')
+    await page.getByRole('textbox', { name: 'Email' }).fill('Ana@Example.com')
+    await page.getByRole('button', { name: 'Email me a code' }).click()
+
+    await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+    await expect(page).toHaveURL(/\/sign-in\/code$/)
+  })
+
+  await test.step('sign in with the code from the email', async () => {
+    let code = ''
+    await expect.poll(async () => (code = await latestCode(page, 'ana@example.com')), { timeout: 15_000 }).toMatch(/^\d{6}$/)
+
+    await page.getByRole('textbox', { name: 'Code' }).fill(`${code.slice(0, 3)} ${code.slice(3)}`)
+    await page.getByRole('button', { name: 'Sign in' }).click()
+
+    // Ana deleted her passkey in the test before, so the app suggests one again.
+    await expect(page.getByRole('heading', { name: 'Create a passkey' })).toBeVisible()
+    await page.getByRole('button', { name: 'Not now' }).click()
+    await expect(page.getByRole('heading', { name: 'Welcome, Ana Kovač' })).toBeVisible()
+  })
+})
