@@ -200,6 +200,29 @@ describe.each(['light', 'dark'])('in the %s theme', (theme) => {
     expect(await violations()).toEqual([])
   })
 
+  it('the Import page with a preview that has problems and warnings', async () => {
+    const api = peopleApi()
+    api.state.importPreviews.push({
+      delimiter: ';',
+      problems: [],
+      warnings: [{ code: 'ignored-columns', value: 'Hire date' }],
+      rows: [
+        { line: 2, email: 'cy@example.com', name: 'Cy', action: 'create', changes: [], problems: [], warnings: [{ code: 'new-department', value: 'Sales' }] },
+        { line: 3, email: 'di@example.com', name: 'Di', action: 'error', changes: [], problems: [{ code: 'manager-self', field: 'manager_email' }], warnings: [] },
+      ],
+      newDepartments: ['Sales'],
+      summary: { create: 1, update: 0, unchanged: 0, errors: 1, warnings: 2 },
+      planHash: 'hash',
+    })
+    const { screen } = await renderApp('/admin/import')
+    await expect.element(screen.getByRole('heading', { name: 'Import people', level: 1 })).toBeVisible()
+    expect(await violations()).toEqual([])
+
+    await userEvent.upload(screen.getByLabelText('Choose a CSV file'), new File(['email;name\n'], 'people.csv', { type: 'text/csv' }))
+    await expect.element(screen.getByText("A person can't be their own manager.")).toBeVisible()
+    expect(await violations()).toEqual([])
+  })
+
   it('the sidebar on a phone', async () => {
     const api = fakeApi()
     api.state.me = ana

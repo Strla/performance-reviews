@@ -20,7 +20,8 @@
     "home": "Home",
     "people": "People",
     "admin": "Admin",
-    "departments": "Departments"
+    "departments": "Departments",
+    "import": "Import people"
   },
   "account": {
     "role": {
@@ -315,7 +316,8 @@
       "lastAdmin": "The organization needs at least one active admin. Make someone else an admin first.",
       "ownAccount": "You can't deactivate yourself. Ask another admin.",
       "statusUnchanged": "Someone changed this person in the meantime. Reload the page."
-    }
+    },
+    "export": "Export"
   },
   "admin": {
     "notAllowedTitle": "Only admins can see this page",
@@ -347,5 +349,89 @@
     "renamed": "Renamed the department to {{name}}.",
     "deleted": "Deleted {{name}}.",
     "taken": "A department with this name exists."
+  },
+  "peopleImport": {
+    "title": "Import people",
+    "description": "Add and update many people at once from a CSV file, such as one saved from Excel or exported from another HR tool.",
+    "howTitle": "How it works",
+    "how": {
+      "match": "Each row is one person, matched by email address. Someone new is added; someone already here is updated.",
+      "columns": "A column the file leaves out leaves that detail alone. An empty cell clears it, except an empty role, which keeps the role.",
+      "others": "People who aren't in the file stay as they are, and nobody's email address changes. No emails are sent.",
+      "managers": "Managers are named by their email address, and can be anyone in the file or already here."
+    },
+    "columns": "Columns: {{required}} (required), {{optional}}.",
+    "template": "Download the template",
+    "templateComma": "with commas",
+    "templateSemicolon": "with semicolons (Excel in most of Europe)",
+    "choose": "Choose a CSV file",
+    "dropHint": "or drop it here. UTF-8, at most 1 MB and {{count}} people.",
+    "noFile": "No file chosen.",
+    "chosen": "{{name}}, {{size}} KB",
+    "tooLarge": "The file is larger than 1 MB. Remove columns the import doesn't use, or split the file.",
+    "unreadableFile": "The file couldn't be read. Choose it again.",
+    "checking": "Checking the file…",
+    "summary": "{{rows}} rows: {{create}} to add, {{update}} to update, {{unchanged}} unchanged, {{errors}} with problems.",
+    "fileProblems": "This file can't be imported",
+    "fileWarnings": "Worth knowing",
+    "onlyProblems": "Show only rows with problems or warnings",
+    "rowsCaption": "What importing each row would do",
+    "line": "Line",
+    "person": "Person",
+    "result": "Result",
+    "actions": {
+      "create": "Adds them",
+      "update": "Updates {{fields}}",
+      "unchanged": "No changes",
+      "error": "Can't be imported"
+    },
+    "apply_one": "Import {{count}} person",
+    "apply_other": "Import {{count}} people",
+    "nothingToApply": "Nothing to import: every row is already as the file says.",
+    "fixFirst": "Fix the problems in the file, then choose it again.",
+    "planChanged": "People changed since this preview. Here is a fresh one; check it, then import again.",
+    "doneTitle": "Imported",
+    "done": "{{created}} added, {{updated}} updated, {{unchanged}} unchanged.",
+    "seePeople": "See the people",
+    "another": "Import another file",
+    "fields": {
+      "email": "email",
+      "name": "name",
+      "job_title": "job title",
+      "department": "department",
+      "manager_email": "manager",
+      "role": "role"
+    },
+    "issues": {
+      "empty": "The file is empty.",
+      "workbook": "This is an Excel workbook, not a CSV file. In Excel, choose File › Save As and pick “CSV UTF-8 (Comma delimited)”.",
+      "utf16": "This file is saved as Unicode text (UTF-16). Save it as “CSV UTF-8 (Comma delimited)” instead.",
+      "not-utf8": "This file isn't saved as UTF-8, so letters such as č, ć, đ, ä or ß would come out wrong (line {{count}} is the first with one). In Excel, choose File › Save As and pick “CSV UTF-8 (Comma delimited)”. Excel may still separate the columns with semicolons; that's fine.",
+      "no-header": "The first row must name the columns, including email and name. It reads: “{{value}}”. Download the template to see the column names.",
+      "missing-column": "The file has no {{field}} column.",
+      "duplicate-column": "“{{value}}” mean the same column. Keep one of them.",
+      "quote": "Line {{count}}: a quotation mark isn't closed, or a cell has a quotation mark that isn't doubled.",
+      "too-many-rows": "The file has more than {{count}} people. Import them in parts.",
+      "no-people": "The file has column names but no people.",
+      "ignored-columns": "These columns are ignored: {{value}}.",
+      "email-missing": "The email address is missing.",
+      "email-invalid": "“{{value}}” isn't an email address. Use one like name@example.com.",
+      "email-duplicate": "{{value}} is also on line {{lines}}. Each person can appear only once.",
+      "name-missing": "The name is missing.",
+      "too-long": "The {{field}} can have at most {{count}} characters.",
+      "unreadable": "The {{field}} contains a character that can't be used, such as a line break.",
+      "manager-invalid": "The manager email “{{value}}” isn't an email address. Use the manager's email, not their name.",
+      "too-many-values": "This row has values in columns that have no name in the first row.",
+      "role-invalid": "The role must be admin or member, not “{{value}}”.",
+      "manager-self": "A person can't be their own manager.",
+      "manager-unknown": "No one with the email {{value}} is in this file or here. Add them as a row, or leave the cell empty.",
+      "manager-inactive": "The manager {{value}} is deactivated. Choose an active manager, or leave the cell empty.",
+      "manager-loop": "Managers form a loop: {{value}}. Change one of these managers.",
+      "last-admin": "After this import no one would be an admin.",
+      "own-admin-role": "You can't remove your own admin role with an import.",
+      "not-reactivated": "This person is deactivated. The import updates their details but doesn't reactivate them.",
+      "new-department": "Creates the department {{value}}.",
+      "name-of-someone-else": "This adds a new person, but someone with this name already has the address {{value}}. To change an address, edit the person's details."
+    }
   }
 }

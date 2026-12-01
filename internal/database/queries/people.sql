@@ -79,3 +79,26 @@ FROM (
 ) AS before
 WHERE p.id = before.id
 RETURNING p.id, before.role AS previous_role;
+
+-- name: LockReportingLines :exec
+-- Takes the organization's lock on reporting lines, admins and who is active before a change made in several
+-- statements, such as an import, so that it never waits for the lock while holding locks the holder needs.
+SELECT lock_reporting_lines(current_organization_id());
+
+-- name: UpdateImportedPeople :execrows
+-- Sets the details of many people in one statement, so that the triggers check and rebuild the reporting lines
+-- once, on the final state. An empty title and the zero UUID stand for none: an array cannot hold nulls here.
+UPDATE people AS p
+SET name = u.name,
+    title = nullif(u.title, ''),
+    department_id = nullif(u.department_id, '00000000-0000-0000-0000-000000000000'::uuid),
+    manager_id = nullif(u.manager_id, '00000000-0000-0000-0000-000000000000'::uuid),
+    role = u.role,
+    updated_at = now()
+FROM (
+    -- Set-returning functions in one SELECT list are read in step, row by row (PostgreSQL 10 and later).
+    SELECT unnest(sqlc.arg(ids)::uuid[]) AS id, unnest(sqlc.arg(names)::text[]) AS name,
+        unnest(sqlc.arg(titles)::text[]) AS title, unnest(sqlc.arg(department_ids)::uuid[]) AS department_id,
+        unnest(sqlc.arg(manager_ids)::uuid[]) AS manager_id, unnest(sqlc.arg(roles)::text[]) AS role
+) AS u
+WHERE p.id = u.id;

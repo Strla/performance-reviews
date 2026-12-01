@@ -13,7 +13,7 @@ import {
   type SortingState,
   type Updater,
 } from '@tanstack/react-table'
-import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon, PlusIcon, SearchIcon } from 'lucide-react'
+import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon, DownloadIcon, PlusIcon, SearchIcon } from 'lucide-react'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
@@ -21,13 +21,14 @@ import type { PersonOutput } from '@/api/gen/model'
 import { PersonFormDialog } from '@/components/person-form-dialog'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { initials } from '@/lib/initials'
 import { departmentsQueryOptions, matchesSearch, nameCollator, peopleQueryOptions } from '@/lib/people'
 import { meQueryOptions } from '@/lib/session'
+import { excelDelimiter } from '@/lib/people-import'
 import { pageTitle } from '@/lib/title'
 
 const pageSize = 50
@@ -162,10 +163,17 @@ function PeoplePage() {
           {me && <p className="text-sm text-muted-foreground">{t('people.description', { organization: me.organizationName })}</p>}
         </div>
         {admin && (
-          <Button onClick={() => setAdding(true)}>
-            <PlusIcon aria-hidden />
-            {t('people.add')}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {/* A plain link: the browser downloads the file with the session cookie. */}
+            <a href={`/api/people/export?delimiter=${excelDelimiter()}`} download className={buttonVariants({ variant: 'outline' })}>
+              <DownloadIcon aria-hidden />
+              {t('people.export')}
+            </a>
+            <Button onClick={() => setAdding(true)}>
+              <PlusIcon aria-hidden />
+              {t('people.add')}
+            </Button>
+          </div>
         )}
       </div>
 

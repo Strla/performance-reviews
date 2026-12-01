@@ -776,6 +776,124 @@ paths:
           $ref: "#/components/responses/Conflict"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /api/people/import/preview:
+    post:
+      operationId: previewPeopleImport
+      summary: Check a CSV file of people and say what importing it would do
+      description: >-
+        Admins only. Nothing changes. The file's text goes in the body, as the browser read it: a UTF-8 byte-order
+        mark is fine, and a file in another encoding shows replacement characters (U+FFFD), which the answer reports.
+        Rows match people by email address. A column the file leaves out leaves that field alone, an empty cell
+        clears it (an empty role keeps the role), people not in the file stay as they are, and no address is
+        changed. planHash identifies what the preview showed, for applying it.
+      tags:
+        - people
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PeopleImportFile"
+      responses:
+        "200":
+          description: What importing the file would do
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PeopleImportPreview"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotAdmin"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /api/people/import:
+    post:
+      operationId: importPeople
+      summary: Import a CSV file of people, as its preview showed
+      description: >-
+        Admins only. The server reads the file again and imports it only if it would do exactly what the preview with
+        planHash showed; otherwise, as when someone changed people in the meantime, it answers 409 with code
+        plan-changed and changes nothing. All rows are imported, or none. No email is sent, except the notice to
+        anyone made an admin.
+      tags:
+        - people
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PeopleImportFile"
+      responses:
+        "200":
+          description: The file was imported
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PeopleImportResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotAdmin"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /api/people/import/template:
+    get:
+      operationId: getPeopleImportTemplate
+      summary: Download the header row of a CSV file of people
+      tags:
+        - people
+      parameters:
+        - $ref: "#/components/parameters/CsvDelimiter"
+      responses:
+        "200":
+          description: A CSV file with the column names and no people
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            text/csv:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /api/people/export:
+    get:
+      operationId: exportPeople
+      summary: Download the active people as a CSV file
+      description: >-
+        Admins only, recorded in the audit log. The columns are the import's, so the file imports back unchanged. A
+        value that a spreadsheet would run as a formula starts with a tab (OWASP, CSV injection).
+      tags:
+        - people
+      parameters:
+        - $ref: "#/components/parameters/CsvDelimiter"
+      responses:
+        "200":
+          description: The people, as a CSV file
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            text/csv:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotAdmin"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
   /api/departments:
     get:
       operationId: listDepartments
@@ -889,6 +1007,19 @@ components:
       type: apiKey
       in: cookie
       name: __Host-session
+  parameters:
+    CsvDelimiter:
+      name: delimiter
+      in: query
+      description: >-
+        What separates the values: a comma, or a semicolon, which Excel uses where a comma is the decimal separator,
+        as in Croatia and Germany.
+      schema:
+        type: string
+        enum:
+          - comma
+          - semicolon
+        default: comma
   responses:
     BadRequest:
       description: The request is not valid
@@ -1019,7 +1150,8 @@ components:
             department-taken: a department with that name exists. manager-cycle: the manager reports, directly or
             further down, to the person. manager-inactive: the manager is deactivated. last-admin: the change would
             leave the organization without an active admin. own-account: admins cannot deactivate themselves.
-            status-unchanged: the person is already deactivated, or already active.
+            status-unchanged: the person is already deactivated, or already active. plan-changed: importing the
+            file would no longer do what its preview showed.
           type: string
           enum:
             - sign-in-again
@@ -1030,6 +1162,7 @@ components:
             - last-admin
             - own-account
             - status-unchanged
+            - plan-changed
     Health:
       type: object
       required:
@@ -1383,3 +1516,193 @@ components:
           type: string
           minLength: 1
           maxLength: 200
+    PeopleImportFile:
+      type: object
+      required:
+        - csv
+      properties:
+        csv:
+          description: The file's text.
+          type: string
+          maxLength: 1000000
+        planHash:
+          description: The planHash of the preview being applied; importing needs it.
+          type: string
+    PeopleImportField:
+      type: string
+      enum:
+        - email
+        - name
+        - job_title
+        - department
+        - manager_email
+        - role
+    PeopleImportIssue:
+      description: >-
+        Something wrong with the file or a row, or a warning. value is the value at fault or a name the sentence
+        needs, lines the other lines involved, count a number such as a line or a limit.
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          enum:
+            - empty
+            - workbook
+            - utf16
+            - not-utf8
+            - no-header
+            - missing-column
+            - duplicate-column
+            - quote
+            - too-many-rows
+            - no-people
+            - ignored-columns
+            - email-missing
+            - email-invalid
+            - email-duplicate
+            - name-missing
+            - too-long
+            - unreadable
+            - manager-invalid
+            - too-many-values
+            - role-invalid
+            - manager-self
+            - manager-unknown
+            - manager-inactive
+            - manager-loop
+            - last-admin
+            - own-admin-role
+            - not-reactivated
+            - new-department
+            - name-of-someone-else
+        field:
+          $ref: "#/components/schemas/PeopleImportField"
+        value:
+          type: string
+        lines:
+          type: array
+          items:
+            type: integer
+        count:
+          type: integer
+    PeopleImportChange:
+      type: object
+      required:
+        - field
+        - from
+        - to
+      properties:
+        field:
+          $ref: "#/components/schemas/PeopleImportField"
+        from:
+          description: The value before, as the preview shows it (a name for a manager or a department); empty for none.
+          type: string
+        to:
+          type: string
+    PeopleImportRow:
+      type: object
+      required:
+        - line
+        - email
+        - name
+        - action
+        - changes
+        - problems
+        - warnings
+      properties:
+        line:
+          description: The row's line in the file, the header being line 1.
+          type: integer
+        email:
+          type: string
+        name:
+          type: string
+        action:
+          type: string
+          enum:
+            - create
+            - update
+            - unchanged
+            - error
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/PeopleImportChange"
+        problems:
+          type: array
+          items:
+            $ref: "#/components/schemas/PeopleImportIssue"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/PeopleImportIssue"
+    PeopleImportPreview:
+      type: object
+      required:
+        - delimiter
+        - problems
+        - warnings
+        - rows
+        - newDepartments
+        - summary
+        - planHash
+      properties:
+        delimiter:
+          description: The separator the file uses, such as "," or ";"; empty when the file could not be read.
+          type: string
+        problems:
+          description: What stops the whole file; with any, there are no rows.
+          type: array
+          items:
+            $ref: "#/components/schemas/PeopleImportIssue"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/PeopleImportIssue"
+        rows:
+          type: array
+          items:
+            $ref: "#/components/schemas/PeopleImportRow"
+        newDepartments:
+          description: The departments importing would create.
+          type: array
+          items:
+            type: string
+        summary:
+          $ref: "#/components/schemas/PeopleImportSummary"
+        planHash:
+          type: string
+    PeopleImportSummary:
+      type: object
+      required:
+        - create
+        - update
+        - unchanged
+        - errors
+        - warnings
+      properties:
+        create:
+          type: integer
+        update:
+          type: integer
+        unchanged:
+          type: integer
+        errors:
+          type: integer
+        warnings:
+          type: integer
+    PeopleImportResult:
+      type: object
+      required:
+        - created
+        - updated
+        - unchanged
+      properties:
+        created:
+          type: integer
+        updated:
+          type: integer
+        unchanged:
+          type: integer

@@ -20,13 +20,18 @@ import type {
   UseQueryResult,
 } from "@tanstack/react-query";
 
-import { Person } from "../model";
+import { PeopleImportPreview, PeopleImportResult, Person } from "../model";
 import type {
   BadRequestResponse,
   ConflictResponse,
   Deactivation,
+  ExportPeopleParams,
+  GetPeopleImportTemplateParams,
   NotAdminResponse,
   NotFoundResponse,
+  PeopleImportFile,
+  PeopleImportPreviewOutput,
+  PeopleImportResultOutput,
   PersonChange,
   PersonOutput,
   UnauthorizedResponse,
@@ -1080,3 +1085,726 @@ export const useReactivatePerson = <
 > => {
   return useMutation(getReactivatePersonMutationOptions(options), queryClient);
 };
+export const getPreviewPeopleImportUrl = () => {
+  return `/api/people/import/preview`;
+};
+
+/**
+ * Admins only. Nothing changes. The file's text goes in the body, as the browser read it: a UTF-8 byte-order mark is fine, and a file in another encoding shows replacement characters (U+FFFD), which the answer reports. Rows match people by email address. A column the file leaves out leaves that field alone, an empty cell clears it (an empty role keeps the role), people not in the file stay as they are, and no address is changed. planHash identifies what the preview showed, for applying it.
+ * @summary Check a CSV file of people and say what importing it would do
+ */
+export const previewPeopleImport = async (
+  peopleImportFile: PeopleImportFile,
+  options?: RequestInit,
+): Promise<PeopleImportPreviewOutput> => {
+  const res = await fetch(getPreviewPeopleImportUrl(), {
+    ...options,
+    method: "POST",
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      options?.headers,
+    ),
+    body: JSON.stringify(peopleImportFile),
+  });
+
+  const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: PeopleImportPreview;
+      status?: number;
+    } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, "cause", {
+        value: cause,
+        configurable: true,
+        writable: true,
+      });
+    }
+    throw err;
+  }
+  const parsedBody = body
+    ? contentType.includes("json")
+      ? JSON.parse(body)
+      : body
+    : {};
+  const data =
+    res.ok && contentType.includes("json")
+      ? PeopleImportPreview.parse(parsedBody)
+      : parsedBody;
+  return data;
+};
+
+export const getPreviewPeopleImportMutationKey = () =>
+  ["previewPeopleImport"] as const;
+
+export const getPreviewPeopleImportMutationOptions = <
+  TError = globalThis.Error & {
+    info?:
+      | BadRequestResponse
+      | UnauthorizedResponse
+      | NotAdminResponse
+      | UnexpectedErrorResponse;
+    status?: number;
+  },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof previewPeopleImport>>,
+    TError,
+    PreviewPeopleImportMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof previewPeopleImport>>,
+  TError,
+  PreviewPeopleImportMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPreviewPeopleImportMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof previewPeopleImport>>,
+    PreviewPeopleImportMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return previewPeopleImport(data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PreviewPeopleImportMutationResult = NonNullable<
+  Awaited<ReturnType<typeof previewPeopleImport>>
+>;
+export type PreviewPeopleImportMutationBody = PeopleImportFile;
+export type PreviewPeopleImportMutationError = globalThis.Error & {
+  info?:
+    | BadRequestResponse
+    | UnauthorizedResponse
+    | NotAdminResponse
+    | UnexpectedErrorResponse;
+  status?: number;
+};
+export type PreviewPeopleImportMutationVariables = { data: PeopleImportFile };
+
+/**
+ * Admins only. Nothing changes. The file's text goes in the body, as the browser read it: a UTF-8 byte-order mark is fine, and a file in another encoding shows replacement characters (U+FFFD), which the answer reports. Rows match people by email address. A column the file leaves out leaves that field alone, an empty cell clears it (an empty role keeps the role), people not in the file stay as they are, and no address is changed. planHash identifies what the preview showed, for applying it.
+ * @summary Check a CSV file of people and say what importing it would do
+ */
+export const usePreviewPeopleImport = <
+  TError = globalThis.Error & {
+    info?:
+      | BadRequestResponse
+      | UnauthorizedResponse
+      | NotAdminResponse
+      | UnexpectedErrorResponse;
+    status?: number;
+  },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof previewPeopleImport>>,
+      TError,
+      PreviewPeopleImportMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof previewPeopleImport>>,
+  TError,
+  PreviewPeopleImportMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getPreviewPeopleImportMutationOptions(options),
+    queryClient,
+  );
+};
+export const getImportPeopleUrl = () => {
+  return `/api/people/import`;
+};
+
+/**
+ * Admins only. The server reads the file again and imports it only if it would do exactly what the preview with planHash showed; otherwise, as when someone changed people in the meantime, it answers 409 with code plan-changed and changes nothing. All rows are imported, or none. No email is sent, except the notice to anyone made an admin.
+ * @summary Import a CSV file of people, as its preview showed
+ */
+export const importPeople = async (
+  peopleImportFile: PeopleImportFile,
+  options?: RequestInit,
+): Promise<PeopleImportResultOutput> => {
+  const res = await fetch(getImportPeopleUrl(), {
+    ...options,
+    method: "POST",
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      options?.headers,
+    ),
+    body: JSON.stringify(peopleImportFile),
+  });
+
+  const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: PeopleImportResult;
+      status?: number;
+    } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, "cause", {
+        value: cause,
+        configurable: true,
+        writable: true,
+      });
+    }
+    throw err;
+  }
+  const parsedBody = body
+    ? contentType.includes("json")
+      ? JSON.parse(body)
+      : body
+    : {};
+  const data =
+    res.ok && contentType.includes("json")
+      ? PeopleImportResult.parse(parsedBody)
+      : parsedBody;
+  return data;
+};
+
+export const getImportPeopleMutationKey = () => ["importPeople"] as const;
+
+export const getImportPeopleMutationOptions = <
+  TError = globalThis.Error & {
+    info?:
+      | BadRequestResponse
+      | UnauthorizedResponse
+      | NotAdminResponse
+      | ConflictResponse
+      | UnexpectedErrorResponse;
+    status?: number;
+  },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof importPeople>>,
+    TError,
+    ImportPeopleMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof importPeople>>,
+  TError,
+  ImportPeopleMutationVariables,
+  TContext
+> => {
+  const mutationKey = getImportPeopleMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof importPeople>>,
+    ImportPeopleMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return importPeople(data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ImportPeopleMutationResult = NonNullable<
+  Awaited<ReturnType<typeof importPeople>>
+>;
+export type ImportPeopleMutationBody = PeopleImportFile;
+export type ImportPeopleMutationError = globalThis.Error & {
+  info?:
+    | BadRequestResponse
+    | UnauthorizedResponse
+    | NotAdminResponse
+    | ConflictResponse
+    | UnexpectedErrorResponse;
+  status?: number;
+};
+export type ImportPeopleMutationVariables = { data: PeopleImportFile };
+
+/**
+ * Admins only. The server reads the file again and imports it only if it would do exactly what the preview with planHash showed; otherwise, as when someone changed people in the meantime, it answers 409 with code plan-changed and changes nothing. All rows are imported, or none. No email is sent, except the notice to anyone made an admin.
+ * @summary Import a CSV file of people, as its preview showed
+ */
+export const useImportPeople = <
+  TError = globalThis.Error & {
+    info?:
+      | BadRequestResponse
+      | UnauthorizedResponse
+      | NotAdminResponse
+      | ConflictResponse
+      | UnexpectedErrorResponse;
+    status?: number;
+  },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof importPeople>>,
+      TError,
+      ImportPeopleMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof importPeople>>,
+  TError,
+  ImportPeopleMutationVariables,
+  TContext
+> => {
+  return useMutation(getImportPeopleMutationOptions(options), queryClient);
+};
+export const getGetPeopleImportTemplateUrl = (
+  params?: GetPeopleImportTemplateParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/people/import/template?${stringifiedParams}`
+    : `/api/people/import/template`;
+};
+
+/**
+ * @summary Download the header row of a CSV file of people
+ */
+export const getPeopleImportTemplate = async (
+  params?: GetPeopleImportTemplateParams,
+  options?: RequestInit,
+): Promise<string> => {
+  const res = await fetch(getGetPeopleImportTemplateUrl(params), {
+    ...options,
+    method: "GET",
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: string; status?: number } =
+      new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, "cause", {
+        value: cause,
+        configurable: true,
+        writable: true,
+      });
+    }
+    throw err;
+  }
+  const data: string = body !== null ? body : "";
+  return data;
+};
+
+export const getGetPeopleImportTemplateQueryKey = (
+  params?: GetPeopleImportTemplateParams,
+) => {
+  return [`/api/people/import/template`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetPeopleImportTemplateQueryOptions = <
+  TData = Awaited<ReturnType<typeof getPeopleImportTemplate>>,
+  TError = globalThis.Error & {
+    info?: UnauthorizedResponse | UnexpectedErrorResponse;
+    status?: number;
+  },
+>(
+  params?: GetPeopleImportTemplateParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getPeopleImportTemplate>>,
+        TError,
+        TData
+      >
+    >;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetPeopleImportTemplateQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getPeopleImportTemplate>>
+  > = ({ signal }) =>
+    getPeopleImportTemplate(params, { signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getPeopleImportTemplate>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetPeopleImportTemplateQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getPeopleImportTemplate>>
+>;
+export type GetPeopleImportTemplateQueryError = globalThis.Error & {
+  info?: UnauthorizedResponse | UnexpectedErrorResponse;
+  status?: number;
+};
+
+/** @summary Download the header row of a CSV file of people */
+export function useGetPeopleImportTemplate<
+  TData = Awaited<ReturnType<typeof getPeopleImportTemplate>>,
+  TError = globalThis.Error & {
+    info?: UnauthorizedResponse | UnexpectedErrorResponse;
+    status?: number;
+  },
+>(
+  params: undefined | GetPeopleImportTemplateParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getPeopleImportTemplate>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPeopleImportTemplate>>,
+          TError,
+          Awaited<ReturnType<typeof getPeopleImportTemplate>>
+        >,
+        "initialData"
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/** @summary Download the header row of a CSV file of people */
+export function useGetPeopleImportTemplate<
+  TData = Awaited<ReturnType<typeof getPeopleImportTemplate>>,
+  TError = globalThis.Error & {
+    info?: UnauthorizedResponse | UnexpectedErrorResponse;
+    status?: number;
+  },
+>(
+  params?: GetPeopleImportTemplateParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getPeopleImportTemplate>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPeopleImportTemplate>>,
+          TError,
+          Awaited<ReturnType<typeof getPeopleImportTemplate>>
+        >,
+        "initialData"
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/** @summary Download the header row of a CSV file of people */
+export function useGetPeopleImportTemplate<
+  TData = Awaited<ReturnType<typeof getPeopleImportTemplate>>,
+  TError = globalThis.Error & {
+    info?: UnauthorizedResponse | UnexpectedErrorResponse;
+    status?: number;
+  },
+>(
+  params?: GetPeopleImportTemplateParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getPeopleImportTemplate>>,
+        TError,
+        TData
+      >
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/** @summary Download the header row of a CSV file of people */
+export function useGetPeopleImportTemplate<
+  TData = Awaited<ReturnType<typeof getPeopleImportTemplate>>,
+  TError = globalThis.Error & {
+    info?: UnauthorizedResponse | UnexpectedErrorResponse;
+    status?: number;
+  },
+>(
+  params?: GetPeopleImportTemplateParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getPeopleImportTemplate>>,
+        TError,
+        TData
+      >
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetPeopleImportTemplateQueryOptions(params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getExportPeopleUrl = (params?: ExportPeopleParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/people/export?${stringifiedParams}`
+    : `/api/people/export`;
+};
+
+/**
+ * Admins only, recorded in the audit log. The columns are the import's, so the file imports back unchanged. A value that a spreadsheet would run as a formula starts with a tab (OWASP, CSV injection).
+ * @summary Download the active people as a CSV file
+ */
+export const exportPeople = async (
+  params?: ExportPeopleParams,
+  options?: RequestInit,
+): Promise<string> => {
+  const res = await fetch(getExportPeopleUrl(params), {
+    ...options,
+    method: "GET",
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: string; status?: number } =
+      new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, "cause", {
+        value: cause,
+        configurable: true,
+        writable: true,
+      });
+    }
+    throw err;
+  }
+  const data: string = body !== null ? body : "";
+  return data;
+};
+
+export const getExportPeopleQueryKey = (params?: ExportPeopleParams) => {
+  return [`/api/people/export`, ...(params ? [params] : [])] as const;
+};
+
+export const getExportPeopleQueryOptions = <
+  TData = Awaited<ReturnType<typeof exportPeople>>,
+  TError = globalThis.Error & {
+    info?: UnauthorizedResponse | NotAdminResponse | UnexpectedErrorResponse;
+    status?: number;
+  },
+>(
+  params?: ExportPeopleParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof exportPeople>>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getExportPeopleQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof exportPeople>>> = ({
+    signal,
+  }) => exportPeople(params, { signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof exportPeople>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ExportPeopleQueryResult = NonNullable<
+  Awaited<ReturnType<typeof exportPeople>>
+>;
+export type ExportPeopleQueryError = globalThis.Error & {
+  info?: UnauthorizedResponse | NotAdminResponse | UnexpectedErrorResponse;
+  status?: number;
+};
+
+/**
+ * Admins only, recorded in the audit log. The columns are the import's, so the file imports back unchanged. A value that a spreadsheet would run as a formula starts with a tab (OWASP, CSV injection).
+ * @summary Download the active people as a CSV file
+ */
+export function useExportPeople<
+  TData = Awaited<ReturnType<typeof exportPeople>>,
+  TError = globalThis.Error & {
+    info?: UnauthorizedResponse | NotAdminResponse | UnexpectedErrorResponse;
+    status?: number;
+  },
+>(
+  params: undefined | ExportPeopleParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof exportPeople>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof exportPeople>>,
+          TError,
+          Awaited<ReturnType<typeof exportPeople>>
+        >,
+        "initialData"
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * Admins only, recorded in the audit log. The columns are the import's, so the file imports back unchanged. A value that a spreadsheet would run as a formula starts with a tab (OWASP, CSV injection).
+ * @summary Download the active people as a CSV file
+ */
+export function useExportPeople<
+  TData = Awaited<ReturnType<typeof exportPeople>>,
+  TError = globalThis.Error & {
+    info?: UnauthorizedResponse | NotAdminResponse | UnexpectedErrorResponse;
+    status?: number;
+  },
+>(
+  params?: ExportPeopleParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof exportPeople>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof exportPeople>>,
+          TError,
+          Awaited<ReturnType<typeof exportPeople>>
+        >,
+        "initialData"
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * Admins only, recorded in the audit log. The columns are the import's, so the file imports back unchanged. A value that a spreadsheet would run as a formula starts with a tab (OWASP, CSV injection).
+ * @summary Download the active people as a CSV file
+ */
+export function useExportPeople<
+  TData = Awaited<ReturnType<typeof exportPeople>>,
+  TError = globalThis.Error & {
+    info?: UnauthorizedResponse | NotAdminResponse | UnexpectedErrorResponse;
+    status?: number;
+  },
+>(
+  params?: ExportPeopleParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof exportPeople>>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * Admins only, recorded in the audit log. The columns are the import's, so the file imports back unchanged. A value that a spreadsheet would run as a formula starts with a tab (OWASP, CSV injection).
+ * @summary Download the active people as a CSV file
+ */
+export function useExportPeople<
+  TData = Awaited<ReturnType<typeof exportPeople>>,
+  TError = globalThis.Error & {
+    info?: UnauthorizedResponse | NotAdminResponse | UnexpectedErrorResponse;
+    status?: number;
+  },
+>(
+  params?: ExportPeopleParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof exportPeople>>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getExportPeopleQueryOptions(params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}

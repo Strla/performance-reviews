@@ -261,3 +261,45 @@ test('the admin adds a department and a person in it, opens their page and deact
     await expect(page.getByRole('region', { name: 'Details' })).toContainText('Deactivated')
   })
 })
+
+// A company of 30 in three levels, saved as Excel in Croatia saves "CSV UTF-8": a byte-order mark, semicolons and
+// CRLF. Reports come before their managers.
+function thirtyPeopleCsv(): string {
+  const lines = ['﻿Email;Name;Job title;Department;Manager email']
+  for (let i = 29; i >= 0; i--) {
+    const id = String(i).padStart(2, '0')
+    const manager = i >= 10 ? `p${String((i % 3) + 1).padStart(2, '0')}@import.example` : i >= 1 ? 'p00@import.example' : ''
+    lines.push(`p${id}@import.example;Osoba ${id} Šarić;Inženjer;Engineering;${manager}`)
+  }
+  return lines.join('\r\n') + '\r\n'
+}
+
+test('the admin imports a CSV of 30 people with managers', async ({ page }) => {
+  await addVirtualAuthenticator(page)
+
+  await test.step('sign in and open Import people', async () => {
+    await page.goto(adminLink('login-link', 'ana@example.com'))
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await page.getByRole('button', { name: 'Not now' }).click()
+    await page.getByRole('link', { name: 'Import people' }).click()
+    await expect(page).toHaveTitle('Import people · Performance Reviews')
+  })
+
+  await test.step('choose the file and check its preview', async () => {
+    await page.getByLabel('Choose a CSV file').setInputFiles({ name: 'people.csv', mimeType: 'text/csv', buffer: Buffer.from(thirtyPeopleCsv()) })
+    await expect(page.getByRole('heading', { name: '30 rows: 30 to add, 0 to update, 0 unchanged, 0 with problems.' })).toBeVisible()
+    await expect(page.getByRole('row', { name: /^31 Osoba 00 Šarić/ })).toContainText('Adds them')
+  })
+
+  await test.step('import it, and find the people with their managers', async () => {
+    await page.getByRole('button', { name: 'Import 30 people' }).click()
+    await expect(page.getByRole('heading', { name: 'Imported' })).toBeFocused()
+    await expect(page.getByText('30 added, 0 updated, 0 unchanged.')).toBeVisible()
+
+    await page.getByRole('link', { name: 'See the people' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'people' })).toHaveText('31 people')
+    await page.getByRole('searchbox', { name: 'Search' }).fill('osoba 29')
+    await page.getByRole('link', { name: 'Osoba 29 Šarić' }).click()
+    await expect(page.getByRole('region', { name: 'Details' })).toContainText('Osoba 00 Šarić›Osoba 03 Šarić')
+  })
+})
