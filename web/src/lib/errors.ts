@@ -52,3 +52,14 @@ export function errorMessage(t: TFunction, error: unknown): string {
       return t('errors.unknown')
   }
 }
+
+// Whether the server refused a change to how the person signs in until they sign in again (the problem's code
+// sign-in-again), also when the error wraps the API's error as its cause, as a failed passkey request does.
+export function needsSignInAgain(error: unknown): boolean {
+  const problem = Problem.safeParse((error as ApiError | null)?.info)
+  if (problem.success) {
+    return problem.data.code === 'sign-in-again'
+  }
+
+  return error instanceof Error && error.cause !== undefined ? needsSignInAgain(error.cause) : false
+}

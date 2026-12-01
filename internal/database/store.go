@@ -38,6 +38,17 @@ func (s *Store) AsSession(ctx context.Context, sessionHash []byte, access pgx.Tx
 	})
 }
 
+// AsSessionTx is AsSession for steps that also need the transaction itself, such as adding a job in it.
+func (s *Store) AsSessionTx(ctx context.Context, sessionHash []byte, access pgx.TxAccessMode, fn func(*db.Queries, pgx.Tx) error) error {
+	if len(sessionHash) == 0 {
+		return errors.New("AsSessionTx needs a session")
+	}
+
+	return s.inTransaction(ctx, hex.EncodeToString(sessionHash), access, func(tx pgx.Tx) error {
+		return fn(s.queries.WithTx(tx), tx)
+	})
+}
+
 // Anonymous runs fn in one transaction with no session, for steps such as signing in that happen before
 // anyone is known. Row-level security policies then see no current person.
 func (s *Store) Anonymous(ctx context.Context, access pgx.TxAccessMode, fn func(*db.Queries) error) error {

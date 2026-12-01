@@ -101,7 +101,8 @@
         "noAccount": "That {{name}} account can't sign in here. Ask an administrator to add you, or sign in another way.",
         "deactivated": "Your account here is deactivated. Ask an administrator if you need access."
       }
-    }
+    },
+    "againBody": "Sign in again to change how you sign in."
   },
   "home": {
     "title": "Home",
@@ -182,7 +183,9 @@
       "signOutOthers": "Sign out of other devices",
       "noOtherDevices": "You were not signed in on any other device.",
       "signedOutOthers_one": "Signed out of {{count}} other device.",
-      "signedOutOthers_other": "Signed out of {{count}} other devices."
+      "signedOutOthers_other": "Signed out of {{count}} other devices.",
+      "signInAgain": "To change your passkeys, sign in again first: it keeps someone who borrows your signed-in computer from adding their own.",
+      "signInAgainButton": "Sign in again"
     },
     "rename": {
       "title": "Rename passkey",

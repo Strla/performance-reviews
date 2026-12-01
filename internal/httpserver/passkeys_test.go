@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -9,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/descope/virtualwebauthn"
@@ -19,6 +21,8 @@ import (
 	"github.com/strla/performance-reviews/internal/database"
 	"github.com/strla/performance-reviews/internal/database/databasetest"
 	"github.com/strla/performance-reviews/internal/database/db"
+	"github.com/strla/performance-reviews/internal/jobs"
+	"github.com/strla/performance-reviews/internal/mail"
 )
 
 // authenticator is a software authenticator holding one passkey, as a browser on localhost:8080 uses it.
@@ -334,5 +338,106 @@ func TestPasskeySignInStartsPerClient(t *testing.T) {
 	wantProblem(t, "the 61st start", got, http.StatusTooManyRequests, "Too many passkey sign-ins")
 	if got.header.Get("Retry-After") == "" {
 		t.Error("the 429 has no Retry-After")
+	}
+}
+
+// Changing passkeys needs a sign-in from the last 10 minutes, and the person hears of each change by email.
+func TestChangingPasskeysNeedsARecentSignIn(t *testing.T) {
+	t.Parallel()
+	postgres := databasetest.Start(t)
+	ctx := t.Context()
+	if _, err := database.Migrate(ctx, postgres.Owner); err != nil {
+		t.Fatal(err)
+	}
+	_, err := postgres.Owner.Exec(ctx, `
+		WITH organization AS (INSERT INTO organizations (name) VALUES ('Example') RETURNING id)
+		INSERT INTO people (organization_id, email, name, role) SELECT id, 'ana@example.com', 'Ana', 'admin' FROM organization`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	appURL := &url.URL{Scheme: "http", Host: "localhost:8080"}
+	inbox := make(mailbox, 10)
+	secret := []byte(strings.Repeat("s", 32))
+	worker, err := jobs.NewClient(jobs.Config{Pool: postgres.Worker, Logger: slog.New(slog.DiscardHandler), Mail: inbox, Secret: secret, AppURL: appURL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	workerCtx, stopWorker := context.WithCancel(ctx)
+	if err := worker.Start(workerCtx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		stopWorker()
+		<-worker.Stopped()
+	})
+	inserter, err := jobs.NewInserter()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := newTestServerWithConfig(t, Config{
+		AppURL:          appURL,
+		Database:        postgres.API,
+		Store:           database.NewStore(postgres.API),
+		Auth:            db.New(postgres.Auth),
+		Cookies:         auth.NewCookies(appURL),
+		Jobs:            inserter,
+		EmailCodeSecret: secret,
+		Frontend:        builtFrontend,
+	})
+	owner := db.New(postgres.Owner)
+	nextMail := func() mail.Message {
+		t.Helper()
+		select {
+		case message := <-inbox:
+			return message
+		case <-time.After(15 * time.Second):
+			t.Fatal("no email within 15 seconds")
+			return mail.Message{}
+		}
+	}
+
+	ana := newBrowser(t, server.URL)
+	signInAs(t, ana, owner, "ana@example.com")
+	laptop := newAuthenticator()
+
+	// Just signed in: adding a passkey works, and Ana hears of it.
+	options := ana.do(http.MethodPost, "/api/me/passkeys/options", nil, nil)
+	wantStatus(t, "start adding a passkey", options, http.StatusOK)
+	added := ana.do(http.MethodPost, "/api/me/passkeys", api.NewPasskey{Name: new("Laptop"), Credential: laptop.create(t, options.body)}, nil)
+	wantStatus(t, "add a passkey", added, http.StatusCreated)
+	var created api.Passkey
+	if err := json.Unmarshal([]byte(added.body), &created); err != nil {
+		t.Fatal(err)
+	}
+	if notice := nextMail(); notice.To != "ana@example.com" || notice.Subject != "A passkey was added to your account" || !strings.Contains(notice.Body, `"Laptop"`) {
+		t.Errorf("notice: %+v", notice)
+	}
+
+	// Eleven minutes later, every change needs a new sign-in.
+	if _, err := postgres.Owner.Exec(ctx, "UPDATE sessions SET created_at = now() - interval '11 minutes'"); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		name         string
+		method, path string
+		body         any
+	}{
+		{"start adding a passkey", http.MethodPost, "/api/me/passkeys/options", nil},
+		{"add a passkey", http.MethodPost, "/api/me/passkeys", api.NewPasskey{Credential: json.RawMessage(`{}`)}},
+		{"delete a passkey", http.MethodDelete, "/api/me/passkeys/" + created.Id.String(), nil},
+	} {
+		got := ana.do(step.method, step.path, step.body, nil)
+		wantProblem(t, step.name+" with an old session", got, http.StatusForbidden, "sign-in from the last 10 minutes")
+		if !strings.Contains(got.body, `"code":"sign-in-again"`) {
+			t.Errorf("%s: body %s, want code sign-in-again", step.name, got.body)
+		}
+	}
+
+	// Signing in again lets Ana delete it, and she hears of that too.
+	signInAs(t, ana, owner, "ana@example.com")
+	wantStatus(t, "delete after signing in again", ana.do(http.MethodDelete, "/api/me/passkeys/"+created.Id.String(), nil, nil), http.StatusNoContent)
+	if notice := nextMail(); notice.Subject != "A passkey was removed from your account" || !strings.Contains(notice.Body, `"Laptop"`) {
+		t.Errorf("notice: %+v", notice)
 	}
 }

@@ -31,6 +31,7 @@ import type {
   PasskeyOptionsOutput,
   PasskeyOutput,
   Problem,
+  SignInAgainResponse,
   TooManyRequestsResponse,
   UnauthorizedResponse,
   UnexpectedErrorResponse,
@@ -737,7 +738,7 @@ export const getStartPasskeyRegistrationMutationOptions = <
   TError = globalThis.Error & {
     info?:
       | UnauthorizedResponse
-      | CrossOriginResponse
+      | SignInAgainResponse
       | Problem
       | UnexpectedErrorResponse;
     status?: number;
@@ -783,7 +784,7 @@ export type StartPasskeyRegistrationMutationResult = NonNullable<
 export type StartPasskeyRegistrationMutationError = globalThis.Error & {
   info?:
     | UnauthorizedResponse
-    | CrossOriginResponse
+    | SignInAgainResponse
     | Problem
     | UnexpectedErrorResponse;
   status?: number;
@@ -797,7 +798,7 @@ export const useStartPasskeyRegistration = <
   TError = globalThis.Error & {
     info?:
       | UnauthorizedResponse
-      | CrossOriginResponse
+      | SignInAgainResponse
       | Problem
       | UnexpectedErrorResponse;
     status?: number;
@@ -1016,7 +1017,7 @@ export const getDeletePasskeyMutationOptions = <
   TError = globalThis.Error & {
     info?:
       | UnauthorizedResponse
-      | CrossOriginResponse
+      | SignInAgainResponse
       | NotFoundResponse
       | UnexpectedErrorResponse;
     status?: number;
@@ -1064,7 +1065,7 @@ export type DeletePasskeyMutationResult = NonNullable<
 export type DeletePasskeyMutationError = globalThis.Error & {
   info?:
     | UnauthorizedResponse
-    | CrossOriginResponse
+    | SignInAgainResponse
     | NotFoundResponse
     | UnexpectedErrorResponse;
   status?: number;
@@ -1079,7 +1080,7 @@ export const useDeletePasskey = <
   TError = globalThis.Error & {
     info?:
       | UnauthorizedResponse
-      | CrossOriginResponse
+      | SignInAgainResponse
       | NotFoundResponse
       | UnexpectedErrorResponse;
     status?: number;

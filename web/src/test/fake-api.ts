@@ -9,8 +9,8 @@ export const ana: MeOutput = {
   organizationName: 'Example',
 }
 
-export function problem(status: number, title: string) {
-  return new Response(JSON.stringify({ type: 'about:blank', title, status }), {
+export function problem(status: number, title: string, code?: string) {
+  return new Response(JSON.stringify({ type: 'about:blank', title, status, ...(code && { code }) }), {
     status,
     headers: { 'Content-Type': 'application/problem+json' },
   })
@@ -44,6 +44,8 @@ export function fakeApi() {
     // Single sign-on: the provider's name when the server is set up with one, and how a start is answered.
     singleSignOn: null as string | null,
     singleSignOnStart: 'ok' as 'ok' | 'unavailable' | 'tooMany',
+    // Whether the session is too old to change passkeys, so the server asks the person to sign in again.
+    staleSession: false,
     userHandle: randomId(32),
     requests: [] as { method: string; path: string; body: unknown }[],
   }
@@ -64,6 +66,7 @@ export function fakeApi() {
       if (!state.me) return problem(401, 'Unauthorized')
       const found = state.passkeys.find(({ id }) => id === passkeyId)
       if (!found) return problem(404, 'Not Found')
+      if (method === 'DELETE' && state.staleSession) return problem(403, 'Forbidden', 'sign-in-again')
       if (method === 'PATCH') {
         found.name = (body as { name: string }).name.trim()
         return Response.json(passkey(found))
@@ -120,6 +123,7 @@ export function fakeApi() {
         return Response.json(state.passkeys.map(passkey))
       case 'POST /api/me/passkeys/options':
         if (!state.me) return problem(401, 'Unauthorized')
+        if (state.staleSession) return problem(403, 'Forbidden', 'sign-in-again')
         if (state.passkeys.length >= 20) return problem(409, 'Conflict')
         return Response.json({ publicKey: registrationOptions(state.me, state.userHandle, state.passkeys) })
       case 'POST /api/me/passkeys': {

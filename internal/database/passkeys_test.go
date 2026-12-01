@@ -662,3 +662,94 @@ func TestEndOtherSessions(t *testing.T) {
 			alive(anaHere), alive(anaLaptop), alive(anaPhone), alive(boSession))
 	}
 }
+
+func TestFreshSignIn(t *testing.T) {
+	t.Parallel()
+	database := migrated(t)
+	ctx := t.Context()
+	store := NewStore(database.API)
+
+	organizationID := createOrganization(t, database.Owner, "Example")
+	ana := createPerson(t, database.Owner, organizationID, "ana@example.com")
+	session := startSession(t, database.Owner, ana.ID)
+
+	recent := func() bool {
+		t.Helper()
+		var got bool
+		err := store.AsSession(ctx, session, pgx.ReadOnly, func(q *db.Queries) error {
+			var err error
+			got, err = q.SessionIsRecent(ctx, 600)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	if !recent() {
+		t.Error("a session that just started is not recent")
+	}
+	if _, err := database.Owner.Exec(ctx, "UPDATE sessions SET created_at = now() - interval '11 minutes' WHERE token_hash = $1", session); err != nil {
+		t.Fatal(err)
+	}
+	if recent() {
+		t.Error("a session that started 11 minutes ago counts as recent")
+	}
+
+	var anonymous bool
+	err := store.Anonymous(ctx, pgx.ReadOnly, func(q *db.Queries) error {
+		var err error
+		anonymous, err = q.SessionIsRecent(ctx, 600)
+		return err
+	})
+	if err != nil || anonymous {
+		t.Errorf("without a session: %v, %v; want false", anonymous, err)
+	}
+}
+
+func TestRevokeSignIns(t *testing.T) {
+	t.Parallel()
+	database := migrated(t)
+	ctx := t.Context()
+	owner := db.New(database.Owner)
+
+	organizationID := createOrganization(t, database.Owner, "Example")
+	ana := createPerson(t, database.Owner, organizationID, "ana@example.com")
+	bo := createPerson(t, database.Owner, organizationID, "bo@example.com")
+	for _, person := range []uuid.UUID{ana.ID, ana.ID, bo.ID} {
+		startSession(t, database.Owner, person)
+	}
+	if _, err := database.Owner.Exec(ctx, "INSERT INTO passkey_users (person_id, user_handle) VALUES ($1, sha256('ana'))", ana.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, err := database.Owner.Exec(ctx, `
+		INSERT INTO passkeys (person_id, name, rp_id, credential_id, public_key, aaguid, sign_count, flags, transports,
+			attachment, attestation_type, attestation_format, attestation_object, attestation_client_data_json)
+		SELECT $1, 'Key ' || i, 'localhost', sha256(('key ' || i)::bytea), '\x01', gen_random_uuid(), 0, 5, '{}', '',
+			'none', 'none', '\x01', '\x01'
+		FROM generate_series(1, 2) AS i`, ana.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.Owner.Exec(ctx, "INSERT INTO oidc_identities (issuer, subject, person_id, email) VALUES ('https://accounts.google.com', 'ana', $1, 'ana@example.com')", ana.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := owner.RevokeSignIns(ctx, "ANA@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (db.RevokeSignInsRow{People: 1, Sessions: 2, Passkeys: 2, Accounts: 1}); got != want {
+		t.Errorf("RevokeSignIns = %+v, want %+v", got, want)
+	}
+
+	var boSessions int
+	if err := database.Owner.QueryRow(ctx, "SELECT count(*) FROM sessions WHERE person_id = $1", bo.ID).Scan(&boSessions); err != nil || boSessions != 1 {
+		t.Errorf("Bo's sessions = %d, %v; want 1, untouched", boSessions, err)
+	}
+
+	if got, err := owner.RevokeSignIns(ctx, "nobody@example.com"); err != nil || got.People != 0 {
+		t.Errorf("an unknown address: %+v, %v; want no one", got, err)
+	}
+}

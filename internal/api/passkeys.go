@@ -13,6 +13,7 @@ import (
 	"github.com/strla/performance-reviews/internal/auth"
 	"github.com/strla/performance-reviews/internal/clientip"
 	"github.com/strla/performance-reviews/internal/database/db"
+	"github.com/strla/performance-reviews/internal/jobs"
 	"github.com/strla/performance-reviews/internal/passkey"
 )
 
@@ -23,6 +24,10 @@ const (
 	// busyRetrySeconds is how long to wait when too many passkey sign-ins are open; the oldest expire within
 	// five minutes.
 	busyRetrySeconds = 60
+
+	// freshSignInSeconds is how recent a sign-in must be to add or delete a passkey: a session that someone else
+	// got hold of for a moment, on an unlocked computer, cannot change how its person signs in.
+	freshSignInSeconds = 10 * 60
 
 	// passkeyStartsPerClient is how many passkey sign-ins one client may start in 15 minutes. The sign-in page
 	// starts one when it opens and renews it every 4.5 minutes, so this leaves room for several tabs and retries,
@@ -218,8 +223,14 @@ func (s *Server) StartPasskeyRegistration(ctx context.Context, _ StartPasskeyReg
 	}
 
 	var ceremony passkey.Ceremony
-	var full bool
+	var full, stale bool
 	err = s.store.AsSession(ctx, session.TokenHash, pgx.ReadWrite, func(q *db.Queries) error {
+		recent, err := q.SessionIsRecent(ctx, freshSignInSeconds)
+		if err != nil || !recent {
+			stale = !recent
+			return err
+		}
+
 		userHandle, err := ensurePasskeyUser(ctx, q)
 		if err != nil {
 			return err
@@ -252,6 +263,8 @@ func (s *Server) StartPasskeyRegistration(ctx context.Context, _ StartPasskeyReg
 		return StartPasskeyRegistration401ApplicationProblemPlusJSONResponse{s.sessionEnded()}, nil
 	case err != nil:
 		return nil, fmt.Errorf("start adding a passkey: %w", err)
+	case stale:
+		return StartPasskeyRegistration403ApplicationProblemPlusJSONResponse{SignInAgainApplicationProblemPlusJSONResponse(signInAgain())}, nil
 	case full:
 		return StartPasskeyRegistration409ApplicationProblemPlusJSONResponse(problem(http.StatusConflict, tooManyPasskeysDetail())), nil
 	}
@@ -276,9 +289,15 @@ func (s *Server) CreatePasskey(ctx context.Context, request CreatePasskeyRequest
 	}
 
 	var created db.CreatePasskeyRow
-	var gone, full, duplicate bool
+	var gone, full, duplicate, stale bool
 	var failed error
-	err = s.store.AsSession(ctx, session.TokenHash, pgx.ReadWrite, func(q *db.Queries) error {
+	err = s.store.AsSessionTx(ctx, session.TokenHash, pgx.ReadWrite, func(q *db.Queries, tx pgx.Tx) error {
+		recent, err := q.SessionIsRecent(ctx, freshSignInSeconds)
+		if err != nil || !recent {
+			stale = !recent
+			return err
+		}
+
 		state, err := q.TakePasskeyRegistration(ctx)
 		if errors.Is(err, pgx.ErrNoRows) {
 			gone = true
@@ -319,6 +338,9 @@ func (s *Server) CreatePasskey(ctx context.Context, request CreatePasskeyRequest
 			AttestationClientDataJson: credential.AttestationClientDataJSON,
 			MaxPasskeys:               maxPasskeys,
 		})
+		if err == nil {
+			return s.noticeTx(ctx, tx, session, jobs.PasskeyAdded, created.Name)
+		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -337,6 +359,8 @@ func (s *Server) CreatePasskey(ctx context.Context, request CreatePasskeyRequest
 	switch {
 	case err != nil:
 		return nil, fmt.Errorf("add a passkey: %w", err)
+	case stale:
+		return CreatePasskey403ApplicationProblemPlusJSONResponse(signInAgain()), nil
 	case gone:
 		return CreatePasskey403ApplicationProblemPlusJSONResponse(problem(http.StatusForbidden, registrationGoneDetail)), nil
 	case errors.Is(failed, passkey.ErrUnreadable):
@@ -417,16 +441,30 @@ func (s *Server) DeletePasskey(ctx context.Context, request DeletePasskeyRequest
 		return nil, err
 	}
 
-	err = s.store.AsSession(ctx, session.TokenHash, pgx.ReadWrite, func(q *db.Queries) error {
-		if _, err := q.DeletePasskey(ctx, request.PasskeyId); err != nil {
+	var stale bool
+	err = s.store.AsSessionTx(ctx, session.TokenHash, pgx.ReadWrite, func(q *db.Queries, tx pgx.Tx) error {
+		recent, err := q.SessionIsRecent(ctx, freshSignInSeconds)
+		if err != nil || !recent {
+			stale = !recent
+			return err
+		}
+
+		name, err := q.DeletePasskey(ctx, request.PasskeyId)
+		if err != nil {
 			return err
 		}
 
 		// A device that signed in with the passkey must not stay signed in once the passkey is gone (OWASP
 		// ASVS 5.0, 7.4.3); this session stays.
-		_, err := q.EndOtherSessions(ctx)
-		return err
+		if _, err := q.EndOtherSessions(ctx); err != nil {
+			return err
+		}
+
+		return s.noticeTx(ctx, tx, session, jobs.PasskeyRemoved, name)
 	})
+	if stale {
+		return DeletePasskey403ApplicationProblemPlusJSONResponse{SignInAgainApplicationProblemPlusJSONResponse(signInAgain())}, nil
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return DeletePasskey404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse(problem(http.StatusNotFound, passkeyNotFoundDetail))}, nil
 	}
@@ -435,6 +473,26 @@ func (s *Server) DeletePasskey(ctx context.Context, request DeletePasskeyRequest
 	}
 
 	return DeletePasskey204Response{}, nil
+}
+
+// signInAgain is the 403 for a change to how someone signs in, from a session older than freshSignInSeconds.
+func signInAgain() Problem {
+	p := problem(http.StatusForbidden, "Changing how you sign in needs a sign-in from the last 10 minutes. Sign in again, then try again.")
+	p.Code = new(ProblemCodeSignInAgain)
+	return p
+}
+
+// noticeTx adds, in tx, the job that emails session's person about a change to how they sign in, when the
+// server sends email.
+func (s *Server) noticeTx(ctx context.Context, tx pgx.Tx, session auth.Session, change, passkeyName string) error {
+	if !s.emailCodesOn() {
+		return nil
+	}
+
+	_, err := s.jobs.InsertTx(ctx, tx, jobs.SendSecurityNoticeArgs{
+		PersonID: session.PersonID, Change: change, PasskeyName: passkeyName, At: time.Now(),
+	}, nil)
+	return err
 }
 
 // passkeyRow is the passkey every query that returns one selects.

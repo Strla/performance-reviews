@@ -136,15 +136,15 @@ func (q *Queries) CreatePasskeyUser(ctx context.Context, newHandle []byte) error
 
 const deletePasskey = `-- name: DeletePasskey :one
 DELETE FROM passkeys WHERE id = $1 AND person_id = current_person_id()
-RETURNING id
+RETURNING name
 `
 
-// Returns pgx.ErrNoRows when the current person has no passkey with this id.
-func (q *Queries) DeletePasskey(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+// Returns the deleted passkey's name, or pgx.ErrNoRows when the current person has no passkey with this id.
+func (q *Queries) DeletePasskey(ctx context.Context, id uuid.UUID) (string, error) {
 	row := q.db.QueryRow(ctx, deletePasskey, id)
-	var id_2 uuid.UUID
-	err := row.Scan(&id_2)
-	return id_2, err
+	var name string
+	err := row.Scan(&name)
+	return name, err
 }
 
 const getPasskeyForSignIn = `-- name: GetPasskeyForSignIn :one
@@ -279,6 +279,30 @@ func (q *Queries) RenamePasskey(ctx context.Context, arg RenamePasskeyParams) (R
 		&i.LastUsedAt,
 	)
 	return i, err
+}
+
+const securityNoticeRecipient = `-- name: SecurityNoticeRecipient :one
+SELECT security_notice_recipient($1) AS email
+`
+
+// Run as app_worker. Returns pgx.ErrNoRows unless the person is active.
+func (q *Queries) SecurityNoticeRecipient(ctx context.Context, personID uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, securityNoticeRecipient, personID)
+	var email string
+	err := row.Scan(&email)
+	return email, err
+}
+
+const sessionIsRecent = `-- name: SessionIsRecent :one
+SELECT current_session_is_recent($1) AS recent
+`
+
+// Whether the current session started within max_age_seconds, as changing how someone signs in requires.
+func (q *Queries) SessionIsRecent(ctx context.Context, maxAgeSeconds int32) (bool, error) {
+	row := q.db.QueryRow(ctx, sessionIsRecent, maxAgeSeconds)
+	var recent bool
+	err := row.Scan(&recent)
+	return recent, err
 }
 
 const startPasskeySession = `-- name: StartPasskeySession :one
