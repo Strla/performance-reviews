@@ -28,8 +28,8 @@ func TestPoolConfigConnectTimeout(t *testing.T) {
 		url  string
 		want time.Duration
 	}{
-		{url: "postgres://app_api:secret@db:5432/app", want: connectTimeout},
-		{url: "postgres://app_api:secret@db:5432/app?connect_timeout=12", want: 12 * time.Second},
+		{url: "postgres://app_api@db:5432/app", want: connectTimeout},
+		{url: "postgres://app_api@db:5432/app?connect_timeout=12", want: 12 * time.Second},
 	}
 
 	for _, test := range tests {
