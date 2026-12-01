@@ -298,7 +298,7 @@ func TestRowLevelSecurity(t *testing.T) {
 	})
 
 	t.Run("an ended session or a deactivated person sees nothing", func(t *testing.T) {
-		if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'deactivated' WHERE id = $1", bo.ID); err != nil {
+		if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'deactivated', deactivated_at = now() WHERE id = $1", bo.ID); err != nil {
 			t.Fatal(err)
 		}
 		if got := count(boSession, "notes"); got != 0 {
@@ -317,8 +317,6 @@ func TestRowLevelSecurity(t *testing.T) {
 		statements := []string{
 			"SELECT count(*) FROM sessions",
 			"SELECT count(*) FROM one_time_links",
-			"INSERT INTO people (organization_id, email, name) VALUES (gen_random_uuid(), 'x@example.com', 'X')",
-			"UPDATE people SET role = 'admin'",
 			"SELECT session_person_id('\\x00')",
 		}
 		for _, statement := range statements {
@@ -326,6 +324,46 @@ func TestRowLevelSecurity(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "permission denied") {
 				t.Errorf("%s: err = %v, want permission denied", statement, err)
 			}
+		}
+
+		// Admins write people, so app_api may; without an admin's session, row-level security refuses.
+		_, err := database.API.Exec(ctx, "INSERT INTO people (organization_id, email, name) VALUES ($1, 'x@example.com', 'X')", example)
+		wantRowLevelSecurityRefusal(t, err)
+		tag, err := database.API.Exec(ctx, "UPDATE people SET role = 'admin'")
+		if err != nil || tag.RowsAffected() != 0 {
+			t.Errorf("UPDATE people without a session: %d rows, %v; want none", tag.RowsAffected(), err)
+		}
+	})
+
+	t.Run("an admin changes people, departments and the audit log only in their own organization", func(t *testing.T) {
+		if _, err := database.Owner.Exec(ctx, "UPDATE people SET role = 'admin' WHERE id = $1", ana.ID); err != nil {
+			t.Fatal(err)
+		}
+		session := startSession(t, database.Owner, ana.ID)
+		statements := map[string]string{
+			"add a person there":     "INSERT INTO people (organization_id, email, name) VALUES ($1, 'x@other.example', 'X')",
+			"add a department there": "INSERT INTO departments (organization_id, name) VALUES ($1, 'Sales')",
+			"write its audit log":    "INSERT INTO audit_events (organization_id, actor_type, actor_id, action, subject_type) VALUES ($1, 'person', current_person_id(), 'person.created', 'person')",
+		}
+		for step, statement := range statements {
+			err := store.AsSessionTx(ctx, session, pgx.ReadWrite, func(_ *db.Queries, tx pgx.Tx) error {
+				_, err := tx.Exec(ctx, statement, other)
+				return err
+			})
+			pgErr, ok := errors.AsType[*pgconn.PgError](err)
+			if !ok || pgErr.Code != "42501" {
+				t.Errorf("%s: err = %v, want a row-level security refusal", step, err)
+			}
+		}
+
+		var changed int64
+		err := store.AsSessionTx(ctx, session, pgx.ReadWrite, func(_ *db.Queries, tx pgx.Tx) error {
+			tag, err := tx.Exec(ctx, "UPDATE people SET name = 'Changed' WHERE organization_id = $1", other)
+			changed = tag.RowsAffected()
+			return err
+		})
+		if err != nil || changed != 0 {
+			t.Errorf("change people there: %d rows, %v; want none", changed, err)
 		}
 	})
 }

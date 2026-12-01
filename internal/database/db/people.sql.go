@@ -7,14 +7,66 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"uuid"
 )
 
+const addPerson = `-- name: AddPerson :one
+INSERT INTO people (organization_id, email, name, title, department_id, manager_id, role)
+VALUES (current_organization_id(), $1, $2, $3, $4, $5, $6)
+RETURNING id, email, name, title, department_id, manager_id, role, status, deactivated_at
+`
+
+type AddPersonParams struct {
+	Email        string
+	Name         string
+	Title        *string
+	DepartmentID *uuid.UUID
+	ManagerID    *uuid.UUID
+	Role         string
+}
+
+type AddPersonRow struct {
+	ID            uuid.UUID
+	Email         string
+	Name          string
+	Title         *string
+	DepartmentID  *uuid.UUID
+	ManagerID     *uuid.UUID
+	Role          string
+	Status        string
+	DeactivatedAt *time.Time
+}
+
+func (q *Queries) AddPerson(ctx context.Context, arg AddPersonParams) (AddPersonRow, error) {
+	row := q.db.QueryRow(ctx, addPerson,
+		arg.Email,
+		arg.Name,
+		arg.Title,
+		arg.DepartmentID,
+		arg.ManagerID,
+		arg.Role,
+	)
+	var i AddPersonRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.Title,
+		&i.DepartmentID,
+		&i.ManagerID,
+		&i.Role,
+		&i.Status,
+		&i.DeactivatedAt,
+	)
+	return i, err
+}
+
 const createPerson = `-- name: CreatePerson :one
 INSERT INTO people (organization_id, email, name, role)
 VALUES ($1, $2, $3, $4)
-RETURNING id, organization_id, email, name, role, status, created_at, updated_at
+RETURNING id, organization_id, email, name, role, status, created_at, updated_at, title, department_id, manager_id, deactivated_at
 `
 
 type CreatePersonParams struct {
@@ -41,12 +93,105 @@ func (q *Queries) CreatePerson(ctx context.Context, arg CreatePersonParams) (Per
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Title,
+		&i.DepartmentID,
+		&i.ManagerID,
+		&i.DeactivatedAt,
+	)
+	return i, err
+}
+
+const currentActor = `-- name: CurrentActor :one
+SELECT p.id, p.role FROM people AS p WHERE p.id = current_person_id()
+`
+
+type CurrentActorRow struct {
+	ID   uuid.UUID
+	Role string
+}
+
+// The signed-in person's ID and role, for the policy checks that come before a change.
+func (q *Queries) CurrentActor(ctx context.Context) (CurrentActorRow, error) {
+	row := q.db.QueryRow(ctx, currentActor)
+	var i CurrentActorRow
+	err := row.Scan(&i.ID, &i.Role)
+	return i, err
+}
+
+const deactivatePerson = `-- name: DeactivatePerson :one
+UPDATE people
+SET status = 'deactivated', role = 'member', deactivated_at = now(), updated_at = now()
+WHERE id = $1 AND status = 'active'
+RETURNING id, email, name, title, department_id, manager_id, role, status, deactivated_at
+`
+
+type DeactivatePersonRow struct {
+	ID            uuid.UUID
+	Email         string
+	Name          string
+	Title         *string
+	DepartmentID  *uuid.UUID
+	ManagerID     *uuid.UUID
+	Role          string
+	Status        string
+	DeactivatedAt *time.Time
+}
+
+// Deactivating also takes away the admin role, so reactivating someone never makes them an admin again unnoticed.
+func (q *Queries) DeactivatePerson(ctx context.Context, id uuid.UUID) (DeactivatePersonRow, error) {
+	row := q.db.QueryRow(ctx, deactivatePerson, id)
+	var i DeactivatePersonRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.Title,
+		&i.DepartmentID,
+		&i.ManagerID,
+		&i.Role,
+		&i.Status,
+		&i.DeactivatedAt,
+	)
+	return i, err
+}
+
+const getPerson = `-- name: GetPerson :one
+SELECT p.id, p.email, p.name, p.title, p.department_id, p.manager_id, p.role, p.status, p.deactivated_at
+FROM people AS p
+WHERE p.id = $1
+`
+
+type GetPersonRow struct {
+	ID            uuid.UUID
+	Email         string
+	Name          string
+	Title         *string
+	DepartmentID  *uuid.UUID
+	ManagerID     *uuid.UUID
+	Role          string
+	Status        string
+	DeactivatedAt *time.Time
+}
+
+func (q *Queries) GetPerson(ctx context.Context, id uuid.UUID) (GetPersonRow, error) {
+	row := q.db.QueryRow(ctx, getPerson, id)
+	var i GetPersonRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.Title,
+		&i.DepartmentID,
+		&i.ManagerID,
+		&i.Role,
+		&i.Status,
+		&i.DeactivatedAt,
 	)
 	return i, err
 }
 
 const getPersonByEmail = `-- name: GetPersonByEmail :one
-SELECT id, organization_id, email, name, role, status, created_at, updated_at FROM people
+SELECT id, organization_id, email, name, role, status, created_at, updated_at, title, department_id, manager_id, deactivated_at FROM people
 WHERE organization_id = $1 AND lower(email) = lower($2)
 `
 
@@ -67,6 +212,263 @@ func (q *Queries) GetPersonByEmail(ctx context.Context, arg GetPersonByEmailPara
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Title,
+		&i.DepartmentID,
+		&i.ManagerID,
+		&i.DeactivatedAt,
+	)
+	return i, err
+}
+
+const getPersonForUpdate = `-- name: GetPersonForUpdate :one
+SELECT p.id, p.email, p.name, p.title, p.department_id, p.manager_id, p.role, p.status, p.deactivated_at
+FROM people AS p
+WHERE p.id = $1
+FOR UPDATE
+`
+
+type GetPersonForUpdateRow struct {
+	ID            uuid.UUID
+	Email         string
+	Name          string
+	Title         *string
+	DepartmentID  *uuid.UUID
+	ManagerID     *uuid.UUID
+	Role          string
+	Status        string
+	DeactivatedAt *time.Time
+}
+
+// A person as they are before a change, locked until the transaction ends, so the change and its audit event
+// start from the same state.
+func (q *Queries) GetPersonForUpdate(ctx context.Context, id uuid.UUID) (GetPersonForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getPersonForUpdate, id)
+	var i GetPersonForUpdateRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.Title,
+		&i.DepartmentID,
+		&i.ManagerID,
+		&i.Role,
+		&i.Status,
+		&i.DeactivatedAt,
+	)
+	return i, err
+}
+
+const listPeople = `-- name: ListPeople :many
+SELECT p.id, p.email, p.name, p.title, p.department_id, p.manager_id, p.role, p.status, p.deactivated_at
+FROM people AS p
+WHERE $1::boolean OR p.status = 'active'
+ORDER BY p.id
+`
+
+type ListPeopleRow struct {
+	ID            uuid.UUID
+	Email         string
+	Name          string
+	Title         *string
+	DepartmentID  *uuid.UUID
+	ManagerID     *uuid.UUID
+	Role          string
+	Status        string
+	DeactivatedAt *time.Time
+}
+
+// The organization's people; deactivated ones only when withDeactivated is true.
+func (q *Queries) ListPeople(ctx context.Context, withDeactivated bool) ([]ListPeopleRow, error) {
+	rows, err := q.db.Query(ctx, listPeople, withDeactivated)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPeopleRow{}
+	for rows.Next() {
+		var i ListPeopleRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.Name,
+			&i.Title,
+			&i.DepartmentID,
+			&i.ManagerID,
+			&i.Role,
+			&i.Status,
+			&i.DeactivatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const moveDirectReports = `-- name: MoveDirectReports :many
+UPDATE people
+SET manager_id = $1, updated_at = now()
+WHERE manager_id = $2 AND status = 'active'
+RETURNING id
+`
+
+type MoveDirectReportsParams struct {
+	NewManagerID *uuid.UUID
+	ManagerID    *uuid.UUID
+}
+
+// Gives the active direct reports of a person a new manager, or none, and returns who moved.
+func (q *Queries) MoveDirectReports(ctx context.Context, arg MoveDirectReportsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, moveDirectReports, arg.NewManagerID, arg.ManagerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const promotePerson = `-- name: PromotePerson :one
+UPDATE people AS p
+SET role = 'admin', updated_at = now()
+FROM (
+    SELECT b.id, b.role FROM people AS b
+    WHERE lower(b.email COLLATE "C") = lower($1::text COLLATE "C") AND b.status = 'active'
+) AS before
+WHERE p.id = before.id
+RETURNING p.id, before.role AS previous_role
+`
+
+type PromotePersonRow struct {
+	ID           uuid.UUID
+	PreviousRole string
+}
+
+// Makes the active person with email an admin, and returns their previous role; the server's command line uses it,
+// as app_owner.
+func (q *Queries) PromotePerson(ctx context.Context, email string) (PromotePersonRow, error) {
+	row := q.db.QueryRow(ctx, promotePerson, email)
+	var i PromotePersonRow
+	err := row.Scan(&i.ID, &i.PreviousRole)
+	return i, err
+}
+
+const reactivatePerson = `-- name: ReactivatePerson :one
+UPDATE people AS p
+SET status = 'active', deactivated_at = NULL, updated_at = now(),
+    manager_id = (SELECT m.id FROM people AS m WHERE m.id = p.manager_id AND m.status = 'active')
+WHERE p.id = $1 AND p.status = 'deactivated'
+RETURNING p.id, p.email, p.name, p.title, p.department_id, p.manager_id, p.role, p.status, p.deactivated_at
+`
+
+type ReactivatePersonRow struct {
+	ID            uuid.UUID
+	Email         string
+	Name          string
+	Title         *string
+	DepartmentID  *uuid.UUID
+	ManagerID     *uuid.UUID
+	Role          string
+	Status        string
+	DeactivatedAt *time.Time
+}
+
+// A reactivated person keeps their manager only if that manager is still active.
+func (q *Queries) ReactivatePerson(ctx context.Context, id uuid.UUID) (ReactivatePersonRow, error) {
+	row := q.db.QueryRow(ctx, reactivatePerson, id)
+	var i ReactivatePersonRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.Title,
+		&i.DepartmentID,
+		&i.ManagerID,
+		&i.Role,
+		&i.Status,
+		&i.DeactivatedAt,
+	)
+	return i, err
+}
+
+const setManager = `-- name: SetManager :exec
+UPDATE people SET manager_id = $1, updated_at = now() WHERE id = $2
+`
+
+type SetManagerParams struct {
+	ManagerID *uuid.UUID
+	ID        uuid.UUID
+}
+
+func (q *Queries) SetManager(ctx context.Context, arg SetManagerParams) error {
+	_, err := q.db.Exec(ctx, setManager, arg.ManagerID, arg.ID)
+	return err
+}
+
+const updatePerson = `-- name: UpdatePerson :one
+UPDATE people
+SET email = $1, name = $2, title = $3, department_id = $4,
+    manager_id = $5, role = $6, updated_at = now()
+WHERE id = $7
+RETURNING id, email, name, title, department_id, manager_id, role, status, deactivated_at
+`
+
+type UpdatePersonParams struct {
+	Email        string
+	Name         string
+	Title        *string
+	DepartmentID *uuid.UUID
+	ManagerID    *uuid.UUID
+	Role         string
+	ID           uuid.UUID
+}
+
+type UpdatePersonRow struct {
+	ID            uuid.UUID
+	Email         string
+	Name          string
+	Title         *string
+	DepartmentID  *uuid.UUID
+	ManagerID     *uuid.UUID
+	Role          string
+	Status        string
+	DeactivatedAt *time.Time
+}
+
+func (q *Queries) UpdatePerson(ctx context.Context, arg UpdatePersonParams) (UpdatePersonRow, error) {
+	row := q.db.QueryRow(ctx, updatePerson,
+		arg.Email,
+		arg.Name,
+		arg.Title,
+		arg.DepartmentID,
+		arg.ManagerID,
+		arg.Role,
+		arg.ID,
+	)
+	var i UpdatePersonRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.Title,
+		&i.DepartmentID,
+		&i.ManagerID,
+		&i.Role,
+		&i.Status,
+		&i.DeactivatedAt,
 	)
 	return i, err
 }

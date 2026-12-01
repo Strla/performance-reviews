@@ -5,10 +5,31 @@
 package db
 
 import (
+	"net/netip"
 	"time"
 
 	"uuid"
 )
+
+type AuditEvent struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	At             time.Time
+	ActorType      string
+	ActorID        *uuid.UUID
+	Action         string
+	SubjectType    string
+	SubjectID      *uuid.UUID
+	Details        []byte
+	ClientIp       *netip.Addr
+}
+
+type Department struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	Name           string
+	CreatedAt      time.Time
+}
 
 type EmailCode struct {
 	ID        uuid.UUID
@@ -111,6 +132,10 @@ type Person struct {
 	Status         string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+	Title          *string
+	DepartmentID   *uuid.UUID
+	ManagerID      *uuid.UUID
+	DeactivatedAt  *time.Time
 }
 
 type RateLimit struct {
@@ -118,6 +143,13 @@ type RateLimit struct {
 	WindowStart time.Time
 	WindowEnd   time.Time
 	Hits        int32
+}
+
+type ReportingPath struct {
+	OrganizationID uuid.UUID
+	AncestorID     uuid.UUID
+	DescendantID   uuid.UUID
+	Depth          int32
 }
 
 type Session struct {

@@ -132,9 +132,8 @@ If you did not ask to sign in, ignore this email: no one can sign in without the
 	}
 }
 
-// SecurityNotice returns the email that tells a person a passkey was added to their account, or removed from it,
-// at a time, so that someone who did not do it can act.
-func SecurityNotice(to string, added bool, passkeyName string, at time.Time, appURL *url.URL) Message {
+// PasskeyNotice tells a person that a passkey was added to or removed from their account, at appURL.
+func PasskeyNotice(to string, added bool, passkeyName string, at time.Time, appURL *url.URL) Message {
 	subject, what := "A passkey was removed from your account", "removed from"
 	if added {
 		subject, what = "A passkey was added to your account", "added to"
@@ -148,6 +147,35 @@ func SecurityNotice(to string, added bool, passkeyName string, at time.Time, app
 If you did this, there is nothing to do. If you did not, someone else may be signed in as you: ask an administrator right away to sign you out everywhere.
 
 Your passkeys are listed under Security in your account menu: %s
-`, passkeyName, what, appURL.Host, at.UTC().Format("2 January 2006 at 15:04 UTC"), appURL.JoinPath("settings", "security").String()),
+`, passkeyName, what, appURL.Host, noticeTime(at), appURL.JoinPath("settings", "security").String()),
 	}
+}
+
+// EmailChangedNotice tells a person, at the address they used to sign in with, that an admin changed it, so that
+// someone whose account was pointed at another address hears of it.
+func EmailChangedNotice(to string, at time.Time, appURL *url.URL) Message {
+	return Message{
+		To:      to,
+		Subject: "The email address of your account was changed",
+		Body: fmt.Sprintf(`An administrator changed the email address of your account at %s, on %s. Sign-in codes now go to the new address, and this one no longer signs you in.
+
+If you expected this, there is nothing to do. If you did not, tell an administrator right away: someone may be trying to sign in as you.
+`, appURL.Host, noticeTime(at)),
+	}
+}
+
+// AdminNotice tells a person that they were made an admin at appURL.
+func AdminNotice(to string, at time.Time, appURL *url.URL) Message {
+	return Message{
+		To:      to,
+		Subject: "You are now an admin",
+		Body: fmt.Sprintf(`You were made an admin at %s, on %s. Admins add people and change their details, managers and roles.
+
+If you did not expect this, tell another administrator.
+`, appURL.Host, noticeTime(at)),
+	}
+}
+
+func noticeTime(at time.Time) string {
+	return at.UTC().Format("2 January 2006 at 15:04 UTC")
 }

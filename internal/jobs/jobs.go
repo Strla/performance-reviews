@@ -147,21 +147,28 @@ func (w *signInCodeWorker) Work(ctx context.Context, job *river.Job[SendSignInCo
 	return nil
 }
 
-// The changes to how someone signs in that a security notice tells them about.
+// The changes to how someone signs in, or to what they may do, that a security notice tells them about.
 const (
 	PasskeyAdded   = "passkey-added"
 	PasskeyRemoved = "passkey-removed"
+	// EmailChanged is an admin changing the address a person signs in with; the notice goes to the old address.
+	EmailChanged = "email-changed"
+	// MadeAdmin is a person becoming an admin.
+	MadeAdmin = "made-admin"
 )
 
-// SendSecurityNoticeArgs is the job that tells a person that how they sign in changed, so that someone who did
-// not make the change hears of it.
+// SendSecurityNoticeArgs is the job that tells a person that how they sign in, or what they may do, changed, so
+// that someone who did not expect the change hears of it.
 type SendSecurityNoticeArgs struct {
 	PersonID uuid.UUID `json:"person_id"`
-	// Change is PasskeyAdded or PasskeyRemoved.
+	// Change is one of the changes above.
 	Change string `json:"change"`
-	// PasskeyName names the passkey that changed.
-	PasskeyName string    `json:"passkey_name"`
-	At          time.Time `json:"at"`
+	// PasskeyName names the passkey that was added or removed.
+	PasskeyName string `json:"passkey_name,omitempty"`
+	// OldEmail is the address the person signed in with before an EmailChanged, where its notice goes. It is the
+	// one address a job holds, and River deletes the job a day after it finished.
+	OldEmail string    `json:"old_email,omitempty"`
+	At       time.Time `json:"at"`
 }
 
 // Kind names the job in River's tables.
@@ -184,7 +191,7 @@ func (w *securityNoticeWorker) Timeout(*river.Job[SendSecurityNoticeArgs]) time.
 	return emailTimeout
 }
 
-// Work emails the notice to the person, while they are active.
+// Work emails the notice to the person, while they are active: to their old address after an EmailChanged.
 func (w *securityNoticeWorker) Work(ctx context.Context, job *river.Job[SendSecurityNoticeArgs]) error {
 	if w.mail == nil {
 		return river.JobCancel(errors.New("email is not set up"))
@@ -198,7 +205,18 @@ func (w *securityNoticeWorker) Work(ctx context.Context, job *river.Job[SendSecu
 		return fmt.Errorf("find the notice's recipient: %w", err)
 	}
 
-	message := mail.SecurityNotice(to, job.Args.Change == PasskeyAdded, job.Args.PasskeyName, job.Args.At, w.appURL)
+	var message mail.Message
+	switch job.Args.Change {
+	case PasskeyAdded, PasskeyRemoved:
+		message = mail.PasskeyNotice(to, job.Args.Change == PasskeyAdded, job.Args.PasskeyName, job.Args.At, w.appURL)
+	case EmailChanged:
+		message = mail.EmailChangedNotice(job.Args.OldEmail, job.Args.At, w.appURL)
+	case MadeAdmin:
+		message = mail.AdminNotice(to, job.Args.At, w.appURL)
+	default:
+		return river.JobCancel(fmt.Errorf("unknown change %q", job.Args.Change))
+	}
+
 	if err := w.mail.Send(ctx, message); err != nil {
 		w.logger.WarnContext(ctx, "sending a security notice failed", "job_id", job.ID, "attempt", job.Attempt, "error", err)
 		if mail.IsTemporary(err) {

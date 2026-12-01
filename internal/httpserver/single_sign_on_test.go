@@ -289,7 +289,7 @@ func TestSingleSignOn(t *testing.T) {
 	fake.SetTokenStatus(0)
 
 	// A deactivated person's linked account signs no one in.
-	if _, err := postgres.Owner.Exec(ctx, "UPDATE people SET status = 'deactivated' WHERE email = 'bo@example.com'"); err != nil {
+	if _, err := postgres.Owner.Exec(ctx, "UPDATE people SET status = 'deactivated', deactivated_at = now() WHERE email = 'bo@example.com'"); err != nil {
 		t.Fatal(err)
 	}
 	fake.SignInAs(fakeprovider.Account{Subject: "bo", Email: "bo@example.com", EmailVerified: true})

@@ -20,6 +20,10 @@ tags:
     description: The signed-in person
   - name: passkeys
     description: Signing in with passkeys, and the signed-in person's passkeys
+  - name: people
+    description: The organization's people, and their managers; admins add and change them
+  - name: departments
+    description: The organization's departments; admins add, rename and delete them
 paths:
   /api/health:
     get:
@@ -585,6 +589,297 @@ paths:
           $ref: "#/components/responses/CrossOrigin"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /api/people:
+    get:
+      operationId: listPeople
+      summary: List the organization's people
+      description: >-
+        Everyone sees the active people; admins also see the deactivated ones. A person's manager is whoever
+        managerId names: anyone with reports is a manager.
+      tags:
+        - people
+      responses:
+        "200":
+          description: The people, in no particular order
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Person"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+    post:
+      operationId: addPerson
+      summary: Add a person
+      description: >-
+        Admins only. The person can sign in at once with their email address, by a code, single sign-on or a
+        passkey they add later; no invitation is sent.
+      tags:
+        - people
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PersonChange"
+      responses:
+        "201":
+          description: The person was added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Person"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotAdmin"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /api/people/{personId}:
+    parameters:
+      - name: personId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getPerson
+      summary: Return one person
+      tags:
+        - people
+      responses:
+        "200":
+          description: The person
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Person"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+    put:
+      operationId: updatePerson
+      summary: Replace a person's details
+      description: >-
+        Admins only. A field left out is cleared: a person without a manager reports to no one. When an admin
+        changes someone's email address, the old address gets a notice, so that a person whose account was pointed
+        elsewhere hears of it; someone made an admin gets one too.
+      tags:
+        - people
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PersonChange"
+      responses:
+        "200":
+          description: The person as they are now
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Person"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotAdmin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /api/people/{personId}/deactivate:
+    parameters:
+      - name: personId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: deactivatePerson
+      summary: Deactivate a person
+      description: >-
+        Admins only. The person is signed out everywhere and can no longer sign in; what they wrote stays. Their
+        active direct reports move to another manager, and an admin becomes a member. An admin cannot deactivate
+        themself, and the last active admin cannot be deactivated.
+      tags:
+        - people
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Deactivation"
+      responses:
+        "200":
+          description: The deactivated person
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Person"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotAdmin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /api/people/{personId}/reactivate:
+    parameters:
+      - name: personId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: reactivatePerson
+      summary: Reactivate a deactivated person
+      description: >-
+        Admins only. The person can sign in again, as a member; they keep their manager if that manager is still
+        active.
+      tags:
+        - people
+      responses:
+        "200":
+          description: The reactivated person
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Person"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotAdmin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /api/departments:
+    get:
+      operationId: listDepartments
+      summary: List the organization's departments
+      tags:
+        - departments
+      responses:
+        "200":
+          description: The departments, in no particular order
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Department"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+    post:
+      operationId: addDepartment
+      summary: Add a department
+      description: Admins only.
+      tags:
+        - departments
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DepartmentChange"
+      responses:
+        "201":
+          description: The department was added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Department"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotAdmin"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /api/departments/{departmentId}:
+    parameters:
+      - name: departmentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      operationId: renameDepartment
+      summary: Rename a department
+      description: Admins only.
+      tags:
+        - departments
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DepartmentChange"
+      responses:
+        "200":
+          description: The renamed department
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Department"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotAdmin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+    delete:
+      operationId: deleteDepartment
+      summary: Delete a department
+      description: Admins only. Its people stay, without a department.
+      tags:
+        - departments
+      responses:
+        "204":
+          description: The department was deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotAdmin"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
 components:
   securitySchemes:
     session:
@@ -636,6 +931,21 @@ components:
       description: >-
         The request came from another site's page; or it changes how the person signs in, which needs a sign-in
         from the last 10 minutes, and the session is older (code is sign-in-again).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotAdmin:
+      description: >-
+        Only admins may do this; or the request came from another site's page, as the browser says with
+        Sec-Fetch-Site or Origin
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Conflict:
+      description: >-
+        The change conflicts with the organization's people or departments as they are; code says how
       content:
         application/problem+json:
           schema:
@@ -704,11 +1014,22 @@ components:
           type: string
         code:
           description: >-
-            Why, for the few problems the app acts on: sign-in-again means the action changes how the person signs
-            in and needs a sign-in from the last 10 minutes.
+            Why, for the problems the app acts on. sign-in-again: the action changes how the person signs in and
+            needs a sign-in from the last 10 minutes. email-taken: someone else has that email address.
+            department-taken: a department with that name exists. manager-cycle: the manager reports, directly or
+            further down, to the person. manager-inactive: the manager is deactivated. last-admin: the change would
+            leave the organization without an active admin. own-account: admins cannot deactivate themselves.
+            status-unchanged: the person is already deactivated, or already active.
           type: string
           enum:
             - sign-in-again
+            - email-taken
+            - department-taken
+            - manager-cycle
+            - manager-inactive
+            - last-admin
+            - own-account
+            - status-unchanged
     Health:
       type: object
       required:
@@ -954,3 +1275,111 @@ components:
           type: integer
           format: int64
           minimum: 0
+    Person:
+      type: object
+      required:
+        - id
+        - name
+        - email
+        - role
+        - status
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          description: The address as stored, which the server normalizes (see PersonChange).
+          type: string
+        title:
+          description: The person's job title; left out when they have none.
+          type: string
+        departmentId:
+          description: Left out when the person is in no department.
+          type: string
+          format: uuid
+        managerId:
+          description: The person they report to; left out when they report to no one.
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum:
+            - admin
+            - member
+        status:
+          type: string
+          enum:
+            - active
+            - deactivated
+        deactivatedAt:
+          description: When the person was deactivated; left out while they are active.
+          type: string
+          format: date-time
+    PersonChange:
+      description: >-
+        A person's details. The server trims spaces and stores the email address in one form: its domain in
+        Unicode, lowercased (IDNA), so ana@xn--bcher-kva.de and ana@Bücher.de are one address.
+      type: object
+      required:
+        - name
+        - email
+        - role
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        email:
+          type: string
+          maxLength: 254
+        title:
+          type: string
+          maxLength: 200
+        departmentId:
+          type: string
+          format: uuid
+        managerId:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum:
+            - admin
+            - member
+    Deactivation:
+      type: object
+      properties:
+        reportsMoveTo:
+          description: >-
+            The active manager the person's active direct reports move to. Left out, they move to the person's own
+            manager, or report to no one when the person has none.
+          type: string
+          format: uuid
+    Department:
+      type: object
+      required:
+        - id
+        - name
+        - peopleCount
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        peopleCount:
+          description: How many active people are in the department.
+          type: integer
+          format: int64
+          minimum: 0
+    DepartmentChange:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200

@@ -19,3 +19,6 @@ compatibility:
   # Puts SessionScopes in the request context of every operation that needs a session, which is how the
   # session middleware tells them apart.
   enable-auth-scopes-on-context: true
+  # Names every enum constant after its type, such as PersonStatusActive, not only when two enums share a value:
+  # otherwise a later enum with the same value would rename an existing constant.
+  always-prefix-enum-values: true

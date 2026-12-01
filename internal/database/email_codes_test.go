@@ -55,7 +55,7 @@ func TestEmailCodes(t *testing.T) {
 	organizationID := createOrganization(t, database.Owner, "Example")
 	ana := createPerson(t, database.Owner, organizationID, "Ana@Example.com")
 	bo := createPerson(t, database.Owner, organizationID, "bo@example.com")
-	if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'deactivated' WHERE id = $1", bo.ID); err != nil {
+	if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'deactivated', deactivated_at = now() WHERE id = $1", bo.ID); err != nil {
 		t.Fatal(err)
 	}
 	admin := createPerson(t, database.Owner, organizationID, "admin@example.com")
