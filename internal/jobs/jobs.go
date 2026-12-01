@@ -37,6 +37,8 @@ const (
 
 	// purgeInterval is how often what can no longer sign anyone in is deleted.
 	purgeInterval = 15 * time.Minute
+	// auditPurgeInterval is how often audit events past their retention are deleted.
+	auditPurgeInterval = 24 * time.Hour
 
 	// softStopTimeout is how long running jobs get to finish at shutdown before they are cancelled, inside
 	// compose's 20 s stop grace period.
@@ -75,6 +77,37 @@ func (w *purgeWorker) Work(ctx context.Context, _ *river.Job[PurgeExpiredSignIns
 
 	if purged > 0 {
 		w.logger.InfoContext(ctx, "deleted expired sign-ins", "rows", purged)
+	}
+
+	return nil
+}
+
+// PurgeOldAuditEventsArgs is the job that deletes the audit events past their organization's retention, a year by
+// default, and records how many it deleted.
+type PurgeOldAuditEventsArgs struct{}
+
+// Kind names the job in River's tables.
+func (PurgeOldAuditEventsArgs) Kind() string { return "purge_old_audit_events" }
+
+// InsertOpts puts the job on the maintenance queue, at most once a day.
+func (PurgeOldAuditEventsArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: maintenanceQueue, MaxAttempts: 3, UniqueOpts: river.UniqueOpts{ByPeriod: auditPurgeInterval}}
+}
+
+type auditPurgeWorker struct {
+	river.WorkerDefaults[PurgeOldAuditEventsArgs]
+	queries *db.Queries
+	logger  *slog.Logger
+}
+
+func (w *auditPurgeWorker) Work(ctx context.Context, _ *river.Job[PurgeOldAuditEventsArgs]) error {
+	purged, err := w.queries.PurgeOldAuditEvents(ctx)
+	if err != nil {
+		return fmt.Errorf("purge old audit events: %w", err)
+	}
+
+	if purged > 0 {
+		w.logger.InfoContext(ctx, "deleted audit events past their retention", "events", purged)
 	}
 
 	return nil
@@ -248,6 +281,7 @@ func NewClient(config Config) (*Client, error) {
 	queries := db.New(config.Pool)
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &purgeWorker{queries: queries, logger: config.Logger})
+	river.AddWorker(workers, &auditPurgeWorker{queries: queries, logger: config.Logger})
 	river.AddWorker(workers, &signInCodeWorker{queries: queries, mail: config.Mail, secret: config.Secret, appURL: config.AppURL, logger: config.Logger})
 	river.AddWorker(workers, &securityNoticeWorker{queries: queries, mail: config.Mail, appURL: config.AppURL, logger: config.Logger})
 
@@ -263,6 +297,9 @@ func NewClient(config Config) (*Client, error) {
 			river.NewPeriodicJob(river.PeriodicInterval(purgeInterval),
 				func() (river.JobArgs, *river.InsertOpts) { return PurgeExpiredSignInsArgs{}, nil },
 				&river.PeriodicJobOpts{ID: "purge_expired_sign_ins", RunOnStart: true}),
+			river.NewPeriodicJob(river.PeriodicInterval(auditPurgeInterval),
+				func() (river.JobArgs, *river.InsertOpts) { return PurgeOldAuditEventsArgs{}, nil },
+				&river.PeriodicJobOpts{ID: "purge_old_audit_events", RunOnStart: true}),
 		},
 		// River's reindexer rebuilds its indexes every night, which only their owner may do. Its tables stay
 		// small here: finished jobs are deleted after a day.

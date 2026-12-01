@@ -57,6 +57,8 @@ type Config struct {
 	Frontend fs.FS
 	// Logger receives the access log and the errors of requests.
 	Logger *slog.Logger
+	// About is what the admins' status page says about this server.
+	About api.About
 }
 
 // New returns the app's root handler: the API under /api/ and the frontend everywhere else.
@@ -87,6 +89,7 @@ func New(config Config) (http.Handler, error) {
 		EmailCodeSecret: config.EmailCodeSecret,
 		SingleSignOn:    config.SingleSignOn,
 		Logger:          logger,
+		About:           config.About,
 	})
 	strictHandler := api.NewStrictHandlerWithOptions(server, nil, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  badRequestHandler(logger),

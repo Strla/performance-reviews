@@ -8,9 +8,101 @@ package db
 import (
 	"context"
 	"net/netip"
+	"time"
 
 	"uuid"
 )
+
+const listAuditEvents = `-- name: ListAuditEvents :many
+SELECT e.id, e.at, e.actor_type, e.actor_id, a.name AS actor_name, e.action, e.subject_type, e.subject_id,
+    sp.name AS subject_person_name, sd.name AS subject_department_name, e.details, e.client_ip
+FROM audit_events AS e
+LEFT JOIN people AS a ON a.id = e.actor_id
+LEFT JOIN people AS sp ON e.subject_type = 'person' AND sp.id = e.subject_id
+LEFT JOIN departments AS sd ON e.subject_type = 'department' AND sd.id = e.subject_id
+WHERE ($1::timestamptz IS NULL OR (e.at, e.id) < ($1::timestamptz, $2::uuid))
+    AND ($3::text IS NULL OR e.action = $3::text)
+    AND ($4::uuid IS NULL OR e.actor_id = $4::uuid
+        OR (e.subject_type = 'person' AND e.subject_id = $4::uuid))
+ORDER BY e.at DESC, e.id DESC
+LIMIT $5::integer
+`
+
+type ListAuditEventsParams struct {
+	BeforeAt *time.Time
+	BeforeID *uuid.UUID
+	Action   *string
+	PersonID *uuid.UUID
+	PageSize int32
+}
+
+type ListAuditEventsRow struct {
+	ID                    uuid.UUID
+	At                    time.Time
+	ActorType             string
+	ActorID               *uuid.UUID
+	ActorName             *string
+	Action                string
+	SubjectType           string
+	SubjectID             *uuid.UUID
+	SubjectPersonName     *string
+	SubjectDepartmentName *string
+	Details               []byte
+	ClientIp              *netip.Addr
+}
+
+// A page of the organization's audit log, newest first, after the event before_at and before_id if given, with
+// the current names of the people and departments involved. Only admins see any (row-level security).
+func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams) ([]ListAuditEventsRow, error) {
+	rows, err := q.db.Query(ctx, listAuditEvents,
+		arg.BeforeAt,
+		arg.BeforeID,
+		arg.Action,
+		arg.PersonID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAuditEventsRow{}
+	for rows.Next() {
+		var i ListAuditEventsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.At,
+			&i.ActorType,
+			&i.ActorID,
+			&i.ActorName,
+			&i.Action,
+			&i.SubjectType,
+			&i.SubjectID,
+			&i.SubjectPersonName,
+			&i.SubjectDepartmentName,
+			&i.Details,
+			&i.ClientIp,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const purgeOldAuditEvents = `-- name: PurgeOldAuditEvents :one
+SELECT purge_old_audit_events() AS purged
+`
+
+// Deletes the audit events past their organization's retention and returns how many; app_worker runs it.
+func (q *Queries) PurgeOldAuditEvents(ctx context.Context) (int32, error) {
+	row := q.db.QueryRow(ctx, purgeOldAuditEvents)
+	var purged int32
+	err := row.Scan(&purged)
+	return purged, err
+}
 
 const recordAuditEvent = `-- name: RecordAuditEvent :exec
 INSERT INTO audit_events (organization_id, actor_type, actor_id, action, subject_type, subject_id, details, client_ip)

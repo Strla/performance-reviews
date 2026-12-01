@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, Outlet } from '@tanstack/react-router'
-import { Building2Icon, HouseIcon, UploadIcon, UsersIcon } from 'lucide-react'
+import { ActivityIcon, Building2Icon, HouseIcon, ScrollTextIcon, UploadIcon, UsersIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import {
   Sidebar,
@@ -113,6 +113,21 @@ function AppSidebar() {
                   <SidebarMenuButton tooltip={t('nav.import')} render={<Link to="/admin/import" onClick={closeSheet} activeProps={{ 'data-active': true }} />}>
                     <UploadIcon />
                     <span>{t('nav.import')}</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    tooltip={t('nav.auditLog')}
+                    render={<Link to="/admin/audit-log" onClick={closeSheet} activeProps={{ 'data-active': true }} />}
+                  >
+                    <ScrollTextIcon />
+                    <span>{t('nav.auditLog')}</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton tooltip={t('nav.status')} render={<Link to="/admin/status" onClick={closeSheet} activeProps={{ 'data-active': true }} />}>
+                    <ActivityIcon />
+                    <span>{t('nav.status')}</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               </SidebarMenu>

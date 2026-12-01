@@ -541,3 +541,67 @@ func TestCommandLineQueries(t *testing.T) {
 		}
 	})
 }
+
+func TestAuditRetention(t *testing.T) {
+	t.Parallel()
+	database := migrated(t)
+	ctx := t.Context()
+	org := newOrganization(t, database)
+	org.add("admin", "ana")
+	event := func(daysAgo int) uuid.UUID {
+		t.Helper()
+		var id uuid.UUID
+		err := database.Owner.QueryRow(ctx, `
+			INSERT INTO audit_events (organization_id, at, actor_type, actor_id, action, subject_type)
+			VALUES ($1, now() - make_interval(days => $2), 'person', $3, 'person.updated', 'person') RETURNING id`,
+			org.id, daysAgo, org.people["ana"]).Scan(&id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	worker := db.New(database.Worker)
+
+	old, recent := event(400), event(10)
+
+	t.Run("an event within the retention cannot be deleted, even by the owner", func(t *testing.T) {
+		_, err := database.Owner.Exec(ctx, "DELETE FROM audit_events WHERE id = $1", recent)
+		if err == nil || !strings.Contains(err.Error(), "audit events cannot be changed or deleted") {
+			t.Errorf("err = %v, want the append-only refusal", err)
+		}
+	})
+
+	t.Run("the purge deletes what is past the retention, and records that it did", func(t *testing.T) {
+		purged, err := worker.PurgeOldAuditEvents(ctx)
+		if err != nil || purged != 1 {
+			t.Fatalf("PurgeOldAuditEvents = %d, %v; want 1", purged, err)
+		}
+		var left []string
+		rows, err := database.Owner.Query(ctx, "SELECT CASE WHEN id = $1 THEN 'old' WHEN id = $2 THEN 'recent' ELSE action || ' ' || actor_type || ' ' || details::text END FROM audit_events ORDER BY at", old, recent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		left, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Join(left, ", ") != `recent, audit_log.purged system {"events": 1}` {
+			t.Errorf("events left = %q", left)
+		}
+	})
+
+	t.Run("a shorter retention purges more, and nothing purges an empty run", func(t *testing.T) {
+		event(200)
+		if purged, err := worker.PurgeOldAuditEvents(ctx); err != nil || purged != 0 {
+			t.Fatalf("PurgeOldAuditEvents = %d, %v; want 0 within a year", purged, err)
+		}
+		if _, err := database.Owner.Exec(ctx, "UPDATE organizations SET audit_retention_days = 180"); err != nil {
+			t.Fatal(err)
+		}
+		if purged, err := worker.PurgeOldAuditEvents(ctx); err != nil || purged != 1 {
+			t.Fatalf("PurgeOldAuditEvents = %d, %v; want 1 after six months", purged, err)
+		}
+		_, err := database.Owner.Exec(ctx, "UPDATE organizations SET audit_retention_days = 30")
+		wantPgError(t, err, "23514", "organizations_audit_retention_days_check")
+	})
+}

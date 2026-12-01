@@ -17,8 +17,10 @@ import { Route as AuthenticatedCreatePasskeyRouteImport } from './routes/_authen
 import { Route as SignInCodeRouteImport } from './routes/sign-in_.code'
 import { Route as AuthenticatedShellIndexRouteImport } from './routes/_authenticated/_shell/index'
 import { Route as AuthenticatedShellAdminRouteImport } from './routes/_authenticated/_shell/admin'
+import { Route as AuthenticatedShellAdminAuditLogRouteImport } from './routes/_authenticated/_shell/admin/audit-log'
 import { Route as AuthenticatedShellAdminDepartmentsRouteImport } from './routes/_authenticated/_shell/admin/departments'
 import { Route as AuthenticatedShellAdminImportRouteImport } from './routes/_authenticated/_shell/admin/import'
+import { Route as AuthenticatedShellAdminStatusRouteImport } from './routes/_authenticated/_shell/admin/status'
 import { Route as AuthenticatedShellPeopleIndexRouteImport } from './routes/_authenticated/_shell/people/index'
 import { Route as AuthenticatedShellPeoplePersonIdRouteImport } from './routes/_authenticated/_shell/people/$personId'
 import { Route as AuthenticatedShellSettingsSecurityRouteImport } from './routes/_authenticated/_shell/settings/security'
@@ -62,6 +64,12 @@ const AuthenticatedShellAdminRoute = AuthenticatedShellAdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => AuthenticatedShellRoute,
 } as any)
+const AuthenticatedShellAdminAuditLogRoute =
+  AuthenticatedShellAdminAuditLogRouteImport.update({
+    id: '/audit-log',
+    path: '/audit-log',
+    getParentRoute: () => AuthenticatedShellAdminRoute,
+  } as any)
 const AuthenticatedShellAdminDepartmentsRoute =
   AuthenticatedShellAdminDepartmentsRouteImport.update({
     id: '/departments',
@@ -72,6 +80,12 @@ const AuthenticatedShellAdminImportRoute =
   AuthenticatedShellAdminImportRouteImport.update({
     id: '/import',
     path: '/import',
+    getParentRoute: () => AuthenticatedShellAdminRoute,
+  } as any)
+const AuthenticatedShellAdminStatusRoute =
+  AuthenticatedShellAdminStatusRouteImport.update({
+    id: '/status',
+    path: '/status',
     getParentRoute: () => AuthenticatedShellAdminRoute,
   } as any)
 const AuthenticatedShellPeopleIndexRoute =
@@ -100,8 +114,10 @@ export interface FileRoutesByFullPath {
   '/create-passkey': typeof AuthenticatedCreatePasskeyRoute
   '/sign-in/code': typeof SignInCodeRoute
   '/admin': typeof AuthenticatedShellAdminRouteWithChildren
+  '/admin/audit-log': typeof AuthenticatedShellAdminAuditLogRoute
   '/admin/departments': typeof AuthenticatedShellAdminDepartmentsRoute
   '/admin/import': typeof AuthenticatedShellAdminImportRoute
+  '/admin/status': typeof AuthenticatedShellAdminStatusRoute
   '/people/$personId': typeof AuthenticatedShellPeoplePersonIdRoute
   '/settings/security': typeof AuthenticatedShellSettingsSecurityRoute
   '/people/': typeof AuthenticatedShellPeopleIndexRoute
@@ -113,8 +129,10 @@ export interface FileRoutesByTo {
   '/create-passkey': typeof AuthenticatedCreatePasskeyRoute
   '/sign-in/code': typeof SignInCodeRoute
   '/admin': typeof AuthenticatedShellAdminRouteWithChildren
+  '/admin/audit-log': typeof AuthenticatedShellAdminAuditLogRoute
   '/admin/departments': typeof AuthenticatedShellAdminDepartmentsRoute
   '/admin/import': typeof AuthenticatedShellAdminImportRoute
+  '/admin/status': typeof AuthenticatedShellAdminStatusRoute
   '/people/$personId': typeof AuthenticatedShellPeoplePersonIdRoute
   '/settings/security': typeof AuthenticatedShellSettingsSecurityRoute
   '/people': typeof AuthenticatedShellPeopleIndexRoute
@@ -129,8 +147,10 @@ export interface FileRoutesById {
   '/sign-in_/code': typeof SignInCodeRoute
   '/_authenticated/_shell/admin': typeof AuthenticatedShellAdminRouteWithChildren
   '/_authenticated/_shell/': typeof AuthenticatedShellIndexRoute
+  '/_authenticated/_shell/admin/audit-log': typeof AuthenticatedShellAdminAuditLogRoute
   '/_authenticated/_shell/admin/departments': typeof AuthenticatedShellAdminDepartmentsRoute
   '/_authenticated/_shell/admin/import': typeof AuthenticatedShellAdminImportRoute
+  '/_authenticated/_shell/admin/status': typeof AuthenticatedShellAdminStatusRoute
   '/_authenticated/_shell/people/$personId': typeof AuthenticatedShellPeoplePersonIdRoute
   '/_authenticated/_shell/settings/security': typeof AuthenticatedShellSettingsSecurityRoute
   '/_authenticated/_shell/people/': typeof AuthenticatedShellPeopleIndexRoute
@@ -144,8 +164,10 @@ export interface FileRouteTypes {
     | '/create-passkey'
     | '/sign-in/code'
     | '/admin'
+    | '/admin/audit-log'
     | '/admin/departments'
     | '/admin/import'
+    | '/admin/status'
     | '/people/$personId'
     | '/settings/security'
     | '/people/'
@@ -157,8 +179,10 @@ export interface FileRouteTypes {
     | '/create-passkey'
     | '/sign-in/code'
     | '/admin'
+    | '/admin/audit-log'
     | '/admin/departments'
     | '/admin/import'
+    | '/admin/status'
     | '/people/$personId'
     | '/settings/security'
     | '/people'
@@ -172,8 +196,10 @@ export interface FileRouteTypes {
     | '/sign-in_/code'
     | '/_authenticated/_shell/admin'
     | '/_authenticated/_shell/'
+    | '/_authenticated/_shell/admin/audit-log'
     | '/_authenticated/_shell/admin/departments'
     | '/_authenticated/_shell/admin/import'
+    | '/_authenticated/_shell/admin/status'
     | '/_authenticated/_shell/people/$personId'
     | '/_authenticated/_shell/settings/security'
     | '/_authenticated/_shell/people/'
@@ -244,6 +270,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedShellAdminRouteImport
       parentRoute: typeof AuthenticatedShellRoute
     }
+    '/_authenticated/_shell/admin/audit-log': {
+      id: '/_authenticated/_shell/admin/audit-log'
+      path: '/audit-log'
+      fullPath: '/admin/audit-log'
+      preLoaderRoute: typeof AuthenticatedShellAdminAuditLogRouteImport
+      parentRoute: typeof AuthenticatedShellAdminRoute
+    }
     '/_authenticated/_shell/admin/departments': {
       id: '/_authenticated/_shell/admin/departments'
       path: '/departments'
@@ -256,6 +289,13 @@ declare module '@tanstack/react-router' {
       path: '/import'
       fullPath: '/admin/import'
       preLoaderRoute: typeof AuthenticatedShellAdminImportRouteImport
+      parentRoute: typeof AuthenticatedShellAdminRoute
+    }
+    '/_authenticated/_shell/admin/status': {
+      id: '/_authenticated/_shell/admin/status'
+      path: '/status'
+      fullPath: '/admin/status'
+      preLoaderRoute: typeof AuthenticatedShellAdminStatusRouteImport
       parentRoute: typeof AuthenticatedShellAdminRoute
     }
     '/_authenticated/_shell/people/': {
@@ -283,15 +323,19 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedShellAdminRouteChildren {
+  AuthenticatedShellAdminAuditLogRoute: typeof AuthenticatedShellAdminAuditLogRoute
   AuthenticatedShellAdminDepartmentsRoute: typeof AuthenticatedShellAdminDepartmentsRoute
   AuthenticatedShellAdminImportRoute: typeof AuthenticatedShellAdminImportRoute
+  AuthenticatedShellAdminStatusRoute: typeof AuthenticatedShellAdminStatusRoute
 }
 
 const AuthenticatedShellAdminRouteChildren: AuthenticatedShellAdminRouteChildren =
   {
+    AuthenticatedShellAdminAuditLogRoute: AuthenticatedShellAdminAuditLogRoute,
     AuthenticatedShellAdminDepartmentsRoute:
       AuthenticatedShellAdminDepartmentsRoute,
     AuthenticatedShellAdminImportRoute: AuthenticatedShellAdminImportRoute,
+    AuthenticatedShellAdminStatusRoute: AuthenticatedShellAdminStatusRoute,
   }
 
 const AuthenticatedShellAdminRouteWithChildren =

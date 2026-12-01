@@ -293,3 +293,34 @@ func TestSendSecurityNotice(t *testing.T) {
 		t.Errorf("an unknown change: err = %v, want it cancelled", err)
 	}
 }
+
+func TestPurgeOldAuditEvents(t *testing.T) {
+	t.Parallel()
+	postgres := databasetest.Start(t)
+	ctx := t.Context()
+
+	if _, err := database.Migrate(ctx, postgres.Owner); err != nil {
+		t.Fatal(err)
+	}
+	_, err := postgres.Owner.Exec(ctx, `
+		WITH organization AS (INSERT INTO organizations (name) VALUES ('Example') RETURNING id)
+		INSERT INTO audit_events (organization_id, at, actor_type, action, subject_type)
+		SELECT id, now() - interval '400 days', 'system', 'person.updated', 'person' FROM organization
+		UNION ALL SELECT id, now(), 'system', 'person.updated', 'person' FROM organization`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	worker := &auditPurgeWorker{queries: db.New(postgres.Worker), logger: slog.New(slog.DiscardHandler)}
+	if err := worker.Work(ctx, &river.Job[PurgeOldAuditEventsArgs]{JobRow: &rivertype.JobRow{ID: 1, Attempt: 1}}); err != nil {
+		t.Fatal(err)
+	}
+
+	var old, kept int
+	err = postgres.Owner.QueryRow(ctx, `
+		SELECT count(*) FILTER (WHERE at < now() - interval '1 year'), count(*) FILTER (WHERE action = 'person.updated')
+		FROM audit_events`).Scan(&old, &kept)
+	if err != nil || old != 0 || kept != 1 {
+		t.Errorf("old events %d, events kept %d, %v; want 0 and 1", old, kept, err)
+	}
+}

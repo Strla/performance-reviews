@@ -25,6 +25,10 @@ const (
 	ManagePeople
 	// ManageDepartments adds, renames and deletes departments.
 	ManageDepartments
+	// ReadAuditLog reads the audit log.
+	ReadAuditLog
+	// ReadStatus reads how the server, its database, email and background jobs are doing.
+	ReadStatus
 )
 
 // Actor is the signed-in person a request acts for.
@@ -36,7 +40,7 @@ type Actor struct {
 // May reports whether the actor may take action.
 func (a Actor) May(action Action) bool {
 	switch action {
-	case SeeDeactivatedPeople, ManagePeople, ManageDepartments:
+	case SeeDeactivatedPeople, ManagePeople, ManageDepartments, ReadAuditLog, ReadStatus:
 		return a.Role == Admin
 	default:
 		return false

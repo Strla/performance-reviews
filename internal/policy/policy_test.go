@@ -16,6 +16,8 @@ func TestMay(t *testing.T) {
 		{SeeDeactivatedPeople, true, false},
 		{ManagePeople, true, false},
 		{ManageDepartments, true, false},
+		{ReadAuditLog, true, false},
+		{ReadStatus, true, false},
 		{Action(0), false, false},
 	}
 	for _, test := range tests {

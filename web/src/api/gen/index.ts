@@ -1,3 +1,4 @@
+export * from "./admin/admin.ts";
 export * from "./auth/auth.ts";
 export * from "./departments/departments.ts";
 export * from "./health/health.ts";
