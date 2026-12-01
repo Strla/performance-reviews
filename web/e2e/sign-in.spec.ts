@@ -260,6 +260,21 @@ test('the admin adds a department and a person in it, opens their page and deact
     await page.getByRole('alertdialog').getByRole('button', { name: 'Deactivate' }).click()
     await expect(page.getByRole('region', { name: 'Details' })).toContainText('Deactivated')
   })
+
+  await test.step('find both changes in their history, and the server on the Status page', async () => {
+    await page.getByRole('button', { name: 'More actions for Cy Babić' }).click()
+    await page.getByRole('menuitem', { name: 'See history' }).click()
+    await expect(page).toHaveTitle('Audit log · Performance Reviews')
+    const rows = page.getByRole('table', { name: 'Events, newest first' }).getByRole('row')
+    await expect(rows).toHaveCount(3)
+    await expect(rows.nth(1)).toContainText('Deactivated Cy Babić')
+    await expect(rows.nth(2)).toContainText('Added Cy Babić')
+    for (const row of [rows.nth(1), rows.nth(2)]) await expect(row).toContainText(/Ana Kovačfrom \S+/)
+
+    await page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Status' }).click()
+    await expect(page.getByRole('region', { name: 'Findings' })).toBeVisible()
+    await expect(page.getByText(/^19\./)).toBeVisible()
+  })
 })
 
 // A company of 30 in three levels, saved as Excel in Croatia saves "CSV UTF-8": a byte-order mark, semicolons and

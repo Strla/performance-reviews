@@ -49,6 +49,8 @@ type Config struct {
 	SingleSignOn *oidc.Provider
 	// Logger receives what the operations log.
 	Logger *slog.Logger
+	// About is what the status page says about this server.
+	About About
 }
 
 // Server implements the operations defined in api/openapi.yaml.
@@ -62,6 +64,7 @@ type Server struct {
 	emailCodeSecret []byte
 	singleSignOn    *oidc.Provider
 	logger          *slog.Logger
+	about           About
 
 	// passkeysBusy and singleSignOnBusy keep the warning that every open sign-in is taken from flooding the log.
 	passkeysBusy, singleSignOnBusy rareWarning
@@ -96,6 +99,7 @@ func NewServer(config Config) *Server {
 		emailCodeSecret: config.EmailCodeSecret,
 		singleSignOn:    config.SingleSignOn,
 		logger:          config.Logger,
+		about:           config.About,
 	}
 }
 

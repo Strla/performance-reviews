@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { animationsDone } from '@/test/animations'
 import { seedPasskey, virtualAuthenticator } from '@/test/authenticator'
-import { ana, anaPerson, fakeApi, personNamed } from '@/test/fake-api'
+import { ana, anaPerson, auditEvent, fakeApi, personNamed } from '@/test/fake-api'
 import { canMakePasskeys, renderApp, resetBrowser } from '@/test/render-app'
 
 // The app's screens, checked with axe-core for WCAG 2.2 A and AA and axe's best practices, in both themes.
@@ -220,6 +220,43 @@ describe.each(['light', 'dark'])('in the %s theme', (theme) => {
 
     await userEvent.upload(screen.getByLabelText('Choose a CSV file'), new File(['email;name\n'], 'people.csv', { type: 'text/csv' }))
     await expect.element(screen.getByText("A person can't be their own manager.")).toBeVisible()
+    expect(await violations()).toEqual([])
+  })
+
+  it('the Audit log with events, filters and more to show', async () => {
+    const api = peopleApi()
+    const bo = api.state.people[1]!
+    api.state.auditPageSize = 1
+    api.state.auditEvents = [
+      auditEvent(0, { action: 'person.updated', subjectId: bo.id, subjectName: bo.name, clientIp: '192.0.2.7', details: { fields: ['title'] } }),
+      auditEvent(1, { action: 'person.role_changed', subjectId: bo.id, subjectName: bo.name, details: { from: 'member', to: 'admin', source: 'import' } }),
+      auditEvent(2, { action: 'audit_log.purged', actorType: 'system', actorId: undefined, actorName: undefined, subjectType: 'organization', details: { events: 3 } }),
+    ]
+    const { screen } = await renderApp(`/admin/audit-log?person=${bo.id}`)
+    await expect.element(screen.getByRole('button', { name: 'Show older events' })).toBeVisible()
+    expect(await violations()).toEqual([])
+  })
+
+  it('the Status page with findings and failed jobs', async () => {
+    const api = peopleApi()
+    api.state.status = {
+      ...api.state.status,
+      email: { configured: false },
+      jobs: {
+        available: 1,
+        running: 0,
+        retryable: 1,
+        scheduled: 0,
+        discarded: 1,
+        oldestWaitingSeconds: 600,
+        recentFailures: [
+          { kind: 'send_security_notice', attempt: 5, maxAttempts: 5, at: '2026-12-02T08:30:00Z', error: 'dial tcp: connection refused', discarded: true },
+          { kind: 'send_sign_in_code', attempt: 2, maxAttempts: 5, at: '2026-12-02T08:20:00Z', error: 'timeout', discarded: false },
+        ],
+      },
+    }
+    const { screen } = await renderApp('/admin/status')
+    await expect.element(screen.getByRole('heading', { name: 'Recent failures' })).toBeVisible()
     expect(await violations()).toEqual([])
   })
 

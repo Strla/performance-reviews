@@ -18,8 +18,10 @@ const badgeVariants = cva(
         ghost:
           "hover:bg-muted hover:text-muted-foreground dark:hover:bg-muted/50",
         link: "text-primary underline-offset-4 hover:underline",
-        // Changed from shadcn: a soft pill on the status tokens, for states that are neither good nor bad.
+        // Changed from shadcn: soft pills on the status tokens, for states that are neither good nor bad, and for
+        // ones that went wrong.
         inactive: "bg-inactive-subtle text-inactive-subtle-foreground",
+        danger: "bg-danger-subtle text-danger-subtle-foreground",
       },
     },
     defaultVariants: {

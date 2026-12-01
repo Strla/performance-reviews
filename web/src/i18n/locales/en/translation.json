@@ -21,7 +21,9 @@
     "people": "People",
     "admin": "Admin",
     "departments": "Departments",
-    "import": "Import people"
+    "import": "Import people",
+    "auditLog": "Audit log",
+    "status": "Status"
   },
   "account": {
     "role": {
@@ -290,7 +292,8 @@
       "noReports": "No direct reports.",
       "saved": "Saved the changes to {{name}}.",
       "deactivatedStatus": "Deactivated {{name}}.",
-      "reactivatedStatus": "Reactivated {{name}}."
+      "reactivatedStatus": "Reactivated {{name}}.",
+      "history": "See history"
     },
     "deactivate": {
       "title": "Deactivate {{name}}?",
@@ -432,6 +435,175 @@
       "not-reactivated": "This person is deactivated. The import updates their details but doesn't reactivate them.",
       "new-department": "Creates the department {{value}}.",
       "name-of-someone-else": "This adds a new person, but someone with this name already has the address {{value}}. To change an address, edit the person's details."
+    }
+  },
+  "auditLog": {
+    "title": "Audit log",
+    "description": "Who changed people and departments, and when. Events are deleted once they are older than the retention period on the <status>Status</status> page.",
+    "filters": "Filters",
+    "action": "Action",
+    "allActions": "All actions",
+    "person": "Person",
+    "personPlaceholder": "Anyone",
+    "nobodyFound": "No one found.",
+    "clearFilters": "Clear filters",
+    "caption": "Events, newest first",
+    "columns": {
+      "when": "When",
+      "who": "Who",
+      "what": "What"
+    },
+    "at": "{{at, datetime(dateStyle: medium; timeStyle: short)}}",
+    "fromAddress": "from {{address}}",
+    "showOlder": "Show older events",
+    "loading": "Loading…",
+    "shown_one": "Showing {{count}} event.",
+    "shown_other": "Showing {{count}} events.",
+    "end": "That's every event kept.",
+    "emptyTitle": "No events yet",
+    "emptyBody": "Changes to people and departments appear here.",
+    "noneMatchTitle": "No events match these filters",
+    "noneMatchBody": "Try another action or person, or clear the filters.",
+    "fromImport": "Import",
+    "actors": {
+      "cli": "A command on the server",
+      "system": "The app",
+      "gone": "Someone no longer here"
+    },
+    "gone": "someone no longer here",
+    "goneDepartment": "a deleted department",
+    "fields": {
+      "name": "name",
+      "email": "email address",
+      "title": "job title",
+      "department_id": "department",
+      "manager_id": "manager"
+    },
+    "roles": {
+      "admin": "admin",
+      "member": "member"
+    },
+    "actions": {
+      "person": {
+        "created": "Person added",
+        "updated": "Person changed",
+        "role_changed": "Role changed",
+        "deactivated": "Person deactivated",
+        "reactivated": "Person reactivated",
+        "sign_ins_revoked": "Sign-ins ended"
+      },
+      "department": {
+        "created": "Department added",
+        "renamed": "Department renamed",
+        "deleted": "Department deleted"
+      },
+      "people_import": {
+        "applied": "People imported"
+      },
+      "people": {
+        "exported": "People exported"
+      },
+      "sign_in_link": {
+        "created": "Sign-in link created"
+      },
+      "audit_log": {
+        "purged": "Old events deleted"
+      }
+    },
+    "events": {
+      "personCreated": "Added <subject/>",
+      "personCreatedAdmin": "Added <subject/> as an admin",
+      "personUpdated": "Changed the {{fields, list}} of <subject/>",
+      "personRoleChanged": "Changed the role of <subject/> from {{from}} to {{to}}",
+      "personDeactivated": "Deactivated <subject/>",
+      "personDeactivatedMoved_one": "Deactivated <subject/> and moved {{count}} direct report to another manager",
+      "personDeactivatedMoved_other": "Deactivated <subject/> and moved {{count}} direct reports to another manager",
+      "personReactivated": "Reactivated <subject/>",
+      "departmentCreated": "Added the department <subject/>",
+      "departmentRenamed": "Renamed the department <from/> to <subject/>",
+      "departmentDeleted": "Deleted the department <subject/>",
+      "peopleImported": "Imported people: {{created}} added, {{updated}} updated, {{unchanged}} unchanged",
+      "peopleExported_one": "Exported {{count}} person",
+      "peopleExported_other": "Exported {{count}} people",
+      "signInLinkCreated": "Created a sign-in link for <subject/>",
+      "signInsRevoked": "Ended every sign-in of <subject/> and removed their passkeys",
+      "auditLogPurged_one": "Deleted {{count}} event older than the retention period",
+      "auditLogPurged_other": "Deleted {{count}} events older than the retention period",
+      "unknown": "{{action}}"
+    }
+  },
+  "status": {
+    "title": "Status",
+    "description": "How this server, its database, email and background jobs are doing.",
+    "checked": "Checked {{at, datetime(timeStyle: medium)}}.",
+    "refresh": "Check again",
+    "findingsTitle": "Findings",
+    "findings": {
+      "allGood": "Everything is working.",
+      "schemaNewer": "The database was migrated by a newer release (schema {{database}}; this release knows up to {{app}}). Run the release that migrated it.",
+      "emailOff": "Email is off: nobody can sign in with a code by email, and no notices are sent. Set SMTP_HOST and the other SMTP settings.",
+      "jobsDiscarded_one": "{{count}} background job failed every attempt, such as an email that couldn't be sent. The latest errors are below.",
+      "jobsDiscarded_other": "{{count}} background jobs failed every attempt, such as emails that couldn't be sent. The latest errors are below.",
+      "jobsRetrying_one": "{{count}} background job failed and will be tried again.",
+      "jobsRetrying_other": "{{count}} background jobs failed and will be tried again.",
+      "jobsWaiting": "Background jobs have waited {{minutes}} minutes to run. Check that the server is running, and its logs.",
+      "oneAdmin": "Only one person is an admin. Make a second admin, so someone can manage people while they are away."
+    },
+    "level": {
+      "danger": "Problem",
+      "warning": "Warning",
+      "success": "Working"
+    },
+    "app": "App",
+    "version": "Version",
+    "startedAt": "Running since",
+    "date": "{{at, datetime(dateStyle: medium; timeStyle: short)}}",
+    "database": "Database",
+    "serverVersion": "PostgreSQL",
+    "schemaVersion": "Schema",
+    "schemaCurrent": "{{version}}, up to date",
+    "schemaNewer": "{{version}}, newer than this release ({{app}})",
+    "email": "Email",
+    "emailServer": "Server",
+    "emailFrom": "Sender",
+    "notSetUp": "Not set up",
+    "singleSignOn": "Single sign-on",
+    "provider": "Provider",
+    "issuer": "Issuer",
+    "people": "People",
+    "active": "Active",
+    "deactivated": "Deactivated",
+    "admins": "Admins",
+    "auditLog": "Audit log",
+    "retention": "Kept for",
+    "retentionDays_one": "{{count}} day",
+    "retentionDays_other": "{{count}} days",
+    "openAuditLog": "Open the audit log",
+    "jobs": "Background jobs",
+    "available": "Waiting",
+    "running": "Running",
+    "scheduled": "Scheduled",
+    "retryable": "To try again",
+    "discarded": "Failed",
+    "oldestWaiting": "Oldest waiting",
+    "seconds": "{{count, number}} s",
+    "failuresTitle": "Recent failures",
+    "failuresCaption": "The last background jobs that failed, newest first",
+    "failureColumns": {
+      "job": "Job",
+      "attempt": "Attempt",
+      "when": "When",
+      "error": "Error"
+    },
+    "attempts": "{{attempt}} of {{max}}",
+    "gaveUp": "Gave up",
+    "willRetry": "Will try again",
+    "noFailures": "No background job has failed recently.",
+    "kinds": {
+      "send_sign_in_code": "Sign-in code email",
+      "send_security_notice": "Security notice email",
+      "purge_expired_sign_ins": "Sign-in cleanup",
+      "purge_old_audit_events": "Audit log cleanup"
     }
   }
 }

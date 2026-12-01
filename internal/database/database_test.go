@@ -532,6 +532,7 @@ func TestRoles(t *testing.T) {
 			"people.updated_at app_api UPDATE",
 			"prepare_email_code() app_worker EXECUTE",
 			"purge_expired_sign_ins() app_worker EXECUTE",
+			"purge_old_audit_events() app_worker EXECUTE",
 			"rate_limit_wait() app_api EXECUTE",
 			"reporting_paths app_api SELECT",
 			"river_job app_api INSERT",

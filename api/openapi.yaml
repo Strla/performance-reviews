@@ -24,6 +24,8 @@ tags:
     description: The organization's people, and their managers; admins add and change them
   - name: departments
     description: The organization's departments; admins add, rename and delete them
+  - name: admin
+    description: The audit log and the server's status, for admins
 paths:
   /api/health:
     get:
@@ -894,6 +896,69 @@ paths:
           $ref: "#/components/responses/NotAdmin"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /api/audit-events:
+    get:
+      operationId: listAuditEvents
+      summary: List the organization's audit log, newest first
+      description: >-
+        Admins only. A page has at most 50 events; next, when there are older ones, is the before of the next page.
+        Names are the people's and departments' current names; an event about someone who is gone has none.
+      tags:
+        - admin
+      parameters:
+        - name: before
+          in: query
+          description: The next of the previous page.
+          schema:
+            type: string
+            maxLength: 100
+        - name: action
+          in: query
+          description: Only events with this action, such as person.updated.
+          schema:
+            type: string
+            maxLength: 64
+        - name: person
+          in: query
+          description: Only events that this person did, or that were done to them.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: A page of events
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditEventPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotAdmin"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /api/admin/status:
+    get:
+      operationId: getStatus
+      summary: Return how the server, its database, email and background jobs are doing
+      description: Admins only. It never includes passwords, secrets or what jobs carry.
+      tags:
+        - admin
+      responses:
+        "200":
+          description: The status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotAdmin"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
   /api/departments:
     get:
       operationId: listDepartments
@@ -1706,3 +1771,187 @@ components:
           type: integer
         unchanged:
           type: integer
+    AuditEvent:
+      type: object
+      required:
+        - id
+        - at
+        - actorType
+        - action
+        - subjectType
+        - details
+      properties:
+        id:
+          type: string
+          format: uuid
+        at:
+          type: string
+          format: date-time
+        actorType:
+          description: Who acted; cli is an admin command on the server, system the app itself.
+          type: string
+          enum:
+            - person
+            - cli
+            - system
+        actorId:
+          type: string
+          format: uuid
+        actorName:
+          type: string
+        action:
+          description: What happened, as subject.verb_past, such as person.updated.
+          type: string
+        subjectType:
+          type: string
+          enum:
+            - organization
+            - person
+            - department
+        subjectId:
+          type: string
+          format: uuid
+        subjectName:
+          type: string
+        details:
+          description: >-
+            What changed: names of fields, old and new IDs and roles, counts. Never names, addresses or other text
+            people typed.
+          type: object
+          additionalProperties: true
+        clientIp:
+          type: string
+    AuditEventPage:
+      type: object
+      required:
+        - events
+      properties:
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditEvent"
+        next:
+          type: string
+    Status:
+      type: object
+      required:
+        - version
+        - startedAt
+        - database
+        - email
+        - singleSignOn
+        - jobs
+        - people
+        - auditRetentionDays
+      properties:
+        version:
+          type: string
+        startedAt:
+          type: string
+          format: date-time
+        database:
+          type: object
+          required:
+            - serverVersion
+            - schemaVersion
+            - expectedSchemaVersion
+          properties:
+            serverVersion:
+              type: string
+            schemaVersion:
+              type: integer
+              format: int64
+            expectedSchemaVersion:
+              type: integer
+              format: int64
+        email:
+          type: object
+          required:
+            - configured
+          properties:
+            configured:
+              type: boolean
+            host:
+              type: string
+            port:
+              type: integer
+            from:
+              type: string
+        singleSignOn:
+          type: object
+          required:
+            - configured
+          properties:
+            configured:
+              type: boolean
+            name:
+              type: string
+            issuer:
+              type: string
+        jobs:
+          type: object
+          required:
+            - available
+            - running
+            - retryable
+            - scheduled
+            - discarded
+            - recentFailures
+          properties:
+            available:
+              type: integer
+            running:
+              type: integer
+            retryable:
+              type: integer
+            scheduled:
+              type: integer
+            discarded:
+              description: Jobs that failed every attempt and are not tried again, such as emails that could not be sent.
+              type: integer
+            oldestWaitingSeconds:
+              description: How long the oldest job that could run has waited; left out when none waits.
+              type: integer
+            recentFailures:
+              type: array
+              items:
+                $ref: "#/components/schemas/JobFailure"
+        people:
+          type: object
+          required:
+            - active
+            - deactivated
+            - admins
+          properties:
+            active:
+              type: integer
+            deactivated:
+              type: integer
+            admins:
+              type: integer
+        auditRetentionDays:
+          type: integer
+    JobFailure:
+      type: object
+      required:
+        - kind
+        - attempt
+        - maxAttempts
+        - at
+        - error
+      properties:
+        kind:
+          type: string
+        attempt:
+          type: integer
+        maxAttempts:
+          type: integer
+        at:
+          type: string
+          format: date-time
+        error:
+          description: The last error, shortened; never the job's arguments.
+          type: string
+        discarded:
+          description: Whether the job will not be tried again.
+          type: boolean

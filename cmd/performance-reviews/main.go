@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/strla/performance-reviews/internal/api"
 	"github.com/strla/performance-reviews/internal/auth"
 	"github.com/strla/performance-reviews/internal/config"
 	"github.com/strla/performance-reviews/internal/database"
@@ -116,6 +117,7 @@ func run(args []string, logger *slog.Logger) error {
 }
 
 func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
+	startedAt := time.Now()
 	appURL, err := config.ParseAppURL(cfg.AppURL)
 	if err != nil {
 		return err
@@ -183,7 +185,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		return err
 	}
 
-	mailer, codeSecret, err := emailSetup(cfg, appURL, logger)
+	mailer, codeSecret, email, err := emailSetup(cfg, appURL, logger)
 	if err != nil {
 		return err
 	}
@@ -224,6 +226,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		TrustedProxies:  trustedProxies,
 		Frontend:        frontend,
 		Logger:          logger,
+		About:           api.About{Version: version, StartedAt: startedAt, SchemaVersion: appVersion, Email: email},
 	})
 	if err != nil {
 		return err
@@ -305,30 +308,31 @@ func stopJobs(ctx context.Context, worker *jobs.Client, logger *slog.Logger) err
 	return errors.Join(err, worker.StopAndCancel(cancelCtx))
 }
 
-// emailSetup returns what sends email and keys the HMACs of sign-in codes. With no SMTP_HOST both are nil: the
-// app sends no email and offers no sign-in codes; passkeys and the admin's sign-in links still work.
-func emailSetup(cfg config.Config, appURL *url.URL, logger *slog.Logger) (jobs.Mailer, []byte, error) {
+// emailSetup returns what sends email, the key for the HMACs of sign-in codes, and the mail server the status
+// page names. With no SMTP_HOST all three are nil: the app sends no email and offers no sign-in codes; passkeys and
+// the admin's sign-in links still work.
+func emailSetup(cfg config.Config, appURL *url.URL, logger *slog.Logger) (jobs.Mailer, []byte, *api.EmailAbout, error) {
 	smtp, ok, err := cfg.SMTP()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if !ok {
 		logger.Info("email is not set up (no SMTP_HOST), so sign-in codes by email are off")
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 
 	secret, err := config.ParseAppSecret(cfg.AppSecret)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	sender, err := mail.NewSender(smtp, appURL)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	logger.Info("sending email through SMTP", "host", smtp.Host, "port", smtp.Port, "security", smtp.Security, "from", smtp.From)
-	return sender, secret, nil
+	return sender, secret, &api.EmailAbout{Host: smtp.Host, Port: smtp.Port, From: smtp.From}, nil
 }
 
 // singleSignOnSetup returns the identity provider people may sign in with, or nil without OIDC_ISSUER. It reads

@@ -7,6 +7,8 @@
 
 export * from "./addDepartmentBody.zod.ts";
 export * from "./addPersonBody.zod.ts";
+export * from "./auditEvent.zod.ts";
+export * from "./auditEventPage.zod.ts";
 export * from "./badRequestResponse.zod.ts";
 export * from "./completeSetupBody.zod.ts";
 export * from "./conflictResponse.zod.ts";
@@ -25,7 +27,9 @@ export * from "./finishSingleSignOnParams.zod.ts";
 export * from "./getPeopleImportTemplateParams.zod.ts";
 export * from "./health.zod.ts";
 export * from "./importPeopleBody.zod.ts";
+export * from "./jobFailure.zod.ts";
 export * from "./linkSignIn.zod.ts";
+export * from "./listAuditEventsParams.zod.ts";
 export * from "./me.zod.ts";
 export * from "./newPasskey.zod.ts";
 export * from "./notAdminResponse.zod.ts";
@@ -60,6 +64,7 @@ export * from "./singleSignOnRedirect.zod.ts";
 export * from "./singleSignOnStart.zod.ts";
 export * from "./singleSignOnUnavailableResponse.zod.ts";
 export * from "./startSingleSignOnBody.zod.ts";
+export * from "./status.zod.ts";
 export * from "./tooManyRequestsResponse.zod.ts";
 export * from "./unauthorizedResponse.zod.ts";
 export * from "./unexpectedErrorResponse.zod.ts";

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { ChevronLeftIcon, EllipsisIcon, PencilIcon, UserCheckIcon, UserXIcon } from 'lucide-react'
+import { ChevronLeftIcon, EllipsisIcon, HistoryIcon, PencilIcon, UserCheckIcon, UserXIcon } from 'lucide-react'
 import { Fragment, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { PersonOutput } from '@/api/gen/model'
@@ -9,7 +9,14 @@ import { DeactivateDialog, ReactivateDialog } from '@/components/person-status-d
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLinkItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item'
 import i18n from '@/i18n'
 import { initials } from '@/lib/initials'
@@ -93,6 +100,11 @@ function PersonPage() {
                 <EllipsisIcon aria-hidden />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
+                <DropdownMenuLinkItem render={<Link to="/admin/audit-log" search={{ person: person.id }} />}>
+                  <HistoryIcon aria-hidden />
+                  {t('people.profile.history')}
+                </DropdownMenuLinkItem>
+                <DropdownMenuSeparator />
                 {person.status === 'active' ? (
                   <DropdownMenuItem variant="destructive" onClick={() => setDialog('deactivate')} disabled={person.id === me?.id}>
                     <UserXIcon aria-hidden />

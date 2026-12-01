@@ -23,6 +23,48 @@ const (
 	SessionScopes sessionContextKey = "session.Scopes"
 )
 
+// Defines values for AuditEventActorType.
+const (
+	AuditEventActorTypeCli    AuditEventActorType = "cli"
+	AuditEventActorTypePerson AuditEventActorType = "person"
+	AuditEventActorTypeSystem AuditEventActorType = "system"
+)
+
+// Valid indicates whether the value is a known member of the AuditEventActorType enum.
+func (e AuditEventActorType) Valid() bool {
+	switch e {
+	case AuditEventActorTypeCli:
+		return true
+	case AuditEventActorTypePerson:
+		return true
+	case AuditEventActorTypeSystem:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuditEventSubjectType.
+const (
+	AuditEventSubjectTypeDepartment   AuditEventSubjectType = "department"
+	AuditEventSubjectTypeOrganization AuditEventSubjectType = "organization"
+	AuditEventSubjectTypePerson       AuditEventSubjectType = "person"
+)
+
+// Valid indicates whether the value is a known member of the AuditEventSubjectType enum.
+func (e AuditEventSubjectType) Valid() bool {
+	switch e {
+	case AuditEventSubjectTypeDepartment:
+		return true
+	case AuditEventSubjectTypeOrganization:
+		return true
+	case AuditEventSubjectTypePerson:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HealthDatabase.
 const (
 	HealthDatabaseOk          HealthDatabase = "ok"
@@ -377,6 +419,38 @@ func (e GetPeopleImportTemplateParamsDelimiter) Valid() bool {
 	}
 }
 
+// AuditEvent defines model for AuditEvent.
+type AuditEvent struct {
+	// Action What happened, as subject.verb_past, such as person.updated.
+	Action    string     `json:"action"`
+	ActorId   *uuid.UUID `json:"actorId,omitempty"`
+	ActorName *string    `json:"actorName,omitempty"`
+
+	// ActorType Who acted; cli is an admin command on the server, system the app itself.
+	ActorType AuditEventActorType `json:"actorType"`
+	At        time.Time           `json:"at"`
+	ClientIp  *string             `json:"clientIp,omitempty"`
+
+	// Details What changed: names of fields, old and new IDs and roles, counts. Never names, addresses or other text people typed.
+	Details     map[string]any        `json:"details"`
+	Id          uuid.UUID             `json:"id"`
+	SubjectId   *uuid.UUID            `json:"subjectId,omitempty"`
+	SubjectName *string               `json:"subjectName,omitempty"`
+	SubjectType AuditEventSubjectType `json:"subjectType"`
+}
+
+// AuditEventActorType Who acted; cli is an admin command on the server, system the app itself.
+type AuditEventActorType string
+
+// AuditEventSubjectType defines model for AuditEvent.SubjectType.
+type AuditEventSubjectType string
+
+// AuditEventPage defines model for AuditEventPage.
+type AuditEventPage struct {
+	Events []AuditEvent `json:"events"`
+	Next   *string      `json:"next,omitempty"`
+}
+
 // Deactivation defines model for Deactivation.
 type Deactivation struct {
 	// ReportsMoveTo The active manager the person's active direct reports move to. Left out, they move to the person's own manager, or report to no one when the person has none.
@@ -426,6 +500,20 @@ type HealthDatabase string
 
 // HealthStatus defines model for Health.Status.
 type HealthStatus string
+
+// JobFailure defines model for JobFailure.
+type JobFailure struct {
+	At      time.Time `json:"at"`
+	Attempt int       `json:"attempt"`
+
+	// Discarded Whether the job will not be tried again.
+	Discarded *bool `json:"discarded,omitempty"`
+
+	// Error The last error, shortened; never the job's arguments.
+	Error       string `json:"error"`
+	Kind        string `json:"kind"`
+	MaxAttempts int    `json:"maxAttempts"`
+}
 
 // LinkSignIn defines model for LinkSignIn.
 type LinkSignIn struct {
@@ -668,6 +756,47 @@ type SingleSignOnStart struct {
 	Redirect *string `json:"redirect,omitempty"`
 }
 
+// Status defines model for Status.
+type Status struct {
+	AuditRetentionDays int `json:"auditRetentionDays"`
+	Database           struct {
+		ExpectedSchemaVersion int64  `json:"expectedSchemaVersion"`
+		SchemaVersion         int64  `json:"schemaVersion"`
+		ServerVersion         string `json:"serverVersion"`
+	} `json:"database"`
+	Email struct {
+		Configured bool    `json:"configured"`
+		From       *string `json:"from,omitempty"`
+		Host       *string `json:"host,omitempty"`
+		Port       *int    `json:"port,omitempty"`
+	} `json:"email"`
+	Jobs struct {
+		Available int `json:"available"`
+
+		// Discarded Jobs that failed every attempt and are not tried again, such as emails that could not be sent.
+		Discarded int `json:"discarded"`
+
+		// OldestWaitingSeconds How long the oldest job that could run has waited; left out when none waits.
+		OldestWaitingSeconds *int         `json:"oldestWaitingSeconds,omitempty"`
+		RecentFailures       []JobFailure `json:"recentFailures"`
+		Retryable            int          `json:"retryable"`
+		Running              int          `json:"running"`
+		Scheduled            int          `json:"scheduled"`
+	} `json:"jobs"`
+	People struct {
+		Active      int `json:"active"`
+		Admins      int `json:"admins"`
+		Deactivated int `json:"deactivated"`
+	} `json:"people"`
+	SingleSignOn struct {
+		Configured bool    `json:"configured"`
+		Issuer     *string `json:"issuer,omitempty"`
+		Name       *string `json:"name,omitempty"`
+	} `json:"singleSignOn"`
+	StartedAt time.Time `json:"startedAt"`
+	Version   string    `json:"version"`
+}
+
 // CsvDelimiter defines model for CsvDelimiter.
 type CsvDelimiter string
 
@@ -706,6 +835,18 @@ type UnexpectedError = Problem
 
 // sessionContextKey is the context key for session security scheme
 type sessionContextKey string
+
+// ListAuditEventsParams defines parameters for ListAuditEvents.
+type ListAuditEventsParams struct {
+	// Before The next of the previous page.
+	Before *string `form:"before,omitempty" json:"before,omitempty"`
+
+	// Action Only events with this action, such as person.updated.
+	Action *string `form:"action,omitempty" json:"action,omitempty"`
+
+	// Person Only events that this person did, or that were done to them.
+	Person *uuid.UUID `form:"person,omitempty" json:"person,omitempty"`
+}
 
 // FinishSingleSignOnParams defines parameters for FinishSingleSignOn.
 type FinishSingleSignOnParams struct {
@@ -787,6 +928,12 @@ type DeactivatePersonJSONRequestBody = Deactivation
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// GetStatus Return how the server, its database, email and background jobs are doing
+	// (GET /api/admin/status)
+	GetStatus(w http.ResponseWriter, r *http.Request)
+	// ListAuditEvents List the organization's audit log, newest first
+	// (GET /api/audit-events)
+	ListAuditEvents(w http.ResponseWriter, r *http.Request, params ListAuditEventsParams)
 	// RequestEmailCode Email a sign-in code
 	// (POST /api/auth/email-code)
 	RequestEmailCode(w http.ResponseWriter, r *http.Request)
@@ -893,6 +1040,91 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// GetStatus operation middleware
+func (siw *ServerInterfaceWrapper) GetStatus(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetStatus(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAuditEvents operation middleware
+func (siw *ServerInterfaceWrapper) ListAuditEvents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAuditEventsParams
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "action" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "action", r.URL.Query(), &params.Action, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "action"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "action", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "person" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "person", r.URL.Query(), &params.Person, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "person"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "person", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAuditEvents(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // RequestEmailCode operation middleware
 func (siw *ServerInterfaceWrapper) RequestEmailCode(w http.ResponseWriter, r *http.Request) {
@@ -1808,6 +2040,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/people/import", wrapper.ImportPeople)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/people/import/template", wrapper.GetPeopleImportTemplate)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/people/export", wrapper.ExportPeople)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/audit-events", wrapper.ListAuditEvents)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/admin/status", wrapper.GetStatus)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/departments", wrapper.ListDepartments)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/departments", wrapper.AddDepartment)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/departments/{departmentId}", wrapper.DeleteDepartment)
@@ -1859,6 +2093,199 @@ type UnauthorizedApplicationProblemPlusJSONResponse struct {
 }
 
 type UnexpectedErrorApplicationProblemPlusJSONResponse Problem
+
+type GetStatusRequestObject struct {
+}
+
+type GetStatusResponseObject interface {
+	VisitGetStatusResponse(w http.ResponseWriter) error
+}
+
+type GetStatus200JSONResponse Status
+
+func (response GetStatus200JSONResponse) VisitGetStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetStatus401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetStatus401ApplicationProblemPlusJSONResponse) VisitGetStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.SetCookie != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Set-Cookie", *response.Headers.SetCookie, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Set-Cookie: %w", err)
+			}
+			w.Header().Set("Set-Cookie", v)
+		}
+	}
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetStatus403ApplicationProblemPlusJSONResponse struct {
+	NotAdminApplicationProblemPlusJSONResponse
+}
+
+func (response GetStatus403ApplicationProblemPlusJSONResponse) VisitGetStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotAdminApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetStatusdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetStatusdefaultApplicationProblemPlusJSONResponse) VisitGetStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuditEventsRequestObject struct {
+	Params ListAuditEventsParams
+}
+
+type ListAuditEventsResponseObject interface {
+	VisitListAuditEventsResponse(w http.ResponseWriter) error
+}
+
+type ListAuditEvents200JSONResponse AuditEventPage
+
+func (response ListAuditEvents200JSONResponse) VisitListAuditEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuditEvents400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListAuditEvents400ApplicationProblemPlusJSONResponse) VisitListAuditEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuditEvents401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListAuditEvents401ApplicationProblemPlusJSONResponse) VisitListAuditEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.SetCookie != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Set-Cookie", *response.Headers.SetCookie, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Set-Cookie: %w", err)
+			}
+			w.Header().Set("Set-Cookie", v)
+		}
+	}
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuditEvents403ApplicationProblemPlusJSONResponse struct {
+	NotAdminApplicationProblemPlusJSONResponse
+}
+
+func (response ListAuditEvents403ApplicationProblemPlusJSONResponse) VisitListAuditEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotAdminApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuditEventsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListAuditEventsdefaultApplicationProblemPlusJSONResponse) VisitListAuditEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type RequestEmailCodeRequestObject struct {
 	Body *RequestEmailCodeJSONRequestBody
@@ -5023,6 +5450,12 @@ func (response ReactivatePersondefaultApplicationProblemPlusJSONResponse) VisitR
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// GetStatus Return how the server, its database, email and background jobs are doing
+	// (GET /api/admin/status)
+	GetStatus(ctx context.Context, request GetStatusRequestObject) (GetStatusResponseObject, error)
+	// ListAuditEvents List the organization's audit log, newest first
+	// (GET /api/audit-events)
+	ListAuditEvents(ctx context.Context, request ListAuditEventsRequestObject) (ListAuditEventsResponseObject, error)
 	// RequestEmailCode Email a sign-in code
 	// (POST /api/auth/email-code)
 	RequestEmailCode(ctx context.Context, request RequestEmailCodeRequestObject) (RequestEmailCodeResponseObject, error)
@@ -5161,6 +5594,56 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// GetStatus operation middleware
+func (sh *strictHandler) GetStatus(w http.ResponseWriter, r *http.Request) {
+	var request GetStatusRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetStatus(ctx, request.(GetStatusRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetStatus")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetStatusResponseObject); ok {
+		if err := validResponse.VisitGetStatusResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAuditEvents operation middleware
+func (sh *strictHandler) ListAuditEvents(w http.ResponseWriter, r *http.Request, params ListAuditEventsParams) {
+	var request ListAuditEventsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListAuditEvents(ctx, request.(ListAuditEventsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAuditEvents")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAuditEventsResponseObject); ok {
+		if err := validResponse.VisitListAuditEventsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // RequestEmailCode operation middleware

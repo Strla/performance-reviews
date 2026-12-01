@@ -1,5 +1,14 @@
 import { vi } from 'vitest'
-import type { MeOutput, PasskeyOutput, PeopleImportPreviewOutput, PeopleImportResultOutput, PersonChange, PersonOutput } from '@/api/gen/model'
+import type {
+  AuditEventOutput,
+  MeOutput,
+  PasskeyOutput,
+  PeopleImportPreviewOutput,
+  PeopleImportResultOutput,
+  PersonChange,
+  PersonOutput,
+  StatusOutput,
+} from '@/api/gen/model'
 
 export const ana: MeOutput = {
   id: '0193b0c4-8a9e-7c3e-9a51-6f2d1c0b9e11',
@@ -53,6 +62,10 @@ export function fakeApi() {
     // What the import endpoints answer, in turn: previews, and for importing, a result or 'plan-changed'.
     importPreviews: [] as PeopleImportPreviewOutput[],
     importAnswers: [] as (PeopleImportResultOutput | 'plan-changed')[],
+    // The audit log, newest first, served in pages of auditPageSize as the server does; and the status page's answer.
+    auditEvents: [] as AuditEventOutput[],
+    auditPageSize: 50,
+    status: healthyStatus() as StatusOutput,
     userHandle: randomId(32),
     requests: [] as { method: string; path: string; body: unknown }[],
   }
@@ -172,6 +185,26 @@ export function fakeApi() {
     return problem(404, 'Not Found')
   }
 
+  // The audit log and status endpoints, for admins only. Undefined for any other path.
+  const adminRoutes = (method: string, path: string): Response | undefined => {
+    const url = new URL(path, location.origin)
+    if (method !== 'GET' || (url.pathname !== '/api/audit-events' && url.pathname !== '/api/admin/status')) return undefined
+    if (!state.me) return problem(401, 'Unauthorized')
+    if (state.me.role !== 'admin') return problem(403, 'Forbidden')
+    if (url.pathname === '/api/admin/status') return Response.json(state.status)
+
+    const action = url.searchParams.get('action')
+    const person = url.searchParams.get('person')
+    const before = url.searchParams.get('before')
+    const matching = state.auditEvents.filter(
+      (event) => (!action || event.action === action) && (!person || event.actorId === person || (event.subjectType === 'person' && event.subjectId === person)),
+    )
+    const start = before ? matching.findIndex(({ id }) => id === before) + 1 : 0
+    const events = matching.slice(start, start + state.auditPageSize)
+    const next = start + state.auditPageSize < matching.length ? events.at(-1)?.id : undefined
+    return Response.json({ events, ...(next && { next }) })
+  }
+
   const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
     const method = init?.method ?? 'GET'
     const path = String(input)
@@ -180,6 +213,9 @@ export function fakeApi() {
 
     const people = peopleRoutes(method, path, body)
     if (people) return people
+
+    const admin = adminRoutes(method, path)
+    if (admin) return admin
 
     const passkeyId = /^\/api\/me\/passkeys\/([0-9a-f-]{36})$/.exec(path)?.[1]
     if (passkeyId) {
@@ -316,4 +352,33 @@ export const anaPerson: PersonOutput = { id: ana.id, name: ana.name, email: ana.
 export function personNamed(name: string, extra: Partial<PersonOutput> = {}): PersonOutput {
   const email = `${name.split(' ')[0]!.toLowerCase()}@example.com`
   return { id: crypto.randomUUID(), name, email, role: 'member', status: 'active', ...extra }
+}
+
+// What the status page shows for a server where everything works.
+export function healthyStatus(): StatusOutput {
+  return {
+    version: 'v0.1.0',
+    startedAt: '2026-12-02T08:00:00Z',
+    database: { serverVersion: '19.1', schemaVersion: 14, expectedSchemaVersion: 14 },
+    email: { configured: true, host: 'smtp.example.com', port: 587, from: 'reviews@example.com' },
+    singleSignOn: { configured: false },
+    jobs: { available: 0, running: 0, retryable: 0, scheduled: 1, discarded: 0, recentFailures: [] },
+    people: { active: 12, deactivated: 1, admins: 2 },
+    auditRetentionDays: 365,
+  }
+}
+
+// An audit event, newest-first lists are made of these; at counts down from a fixed time so order is stable.
+export function auditEvent(index: number, extra: Partial<AuditEventOutput> = {}): AuditEventOutput {
+  return {
+    id: crypto.randomUUID(),
+    at: new Date(Date.UTC(2026, 11, 2, 9, 0) - index * 60_000).toISOString(),
+    actorType: 'person',
+    actorId: ana.id,
+    actorName: ana.name,
+    action: 'person.created',
+    subjectType: 'person',
+    details: {},
+    ...extra,
+  }
 }
