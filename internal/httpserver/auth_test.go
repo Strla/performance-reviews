@@ -79,12 +79,19 @@ func (b *browser) do(method, path string, body any, extra map[string]string) res
 func (b *browser) sessionCookie() string {
 	b.t.Helper()
 
+	return b.cookie("session")
+}
+
+// cookie returns the value of the browser's cookie called name, or "" when it has none.
+func (b *browser) cookie(name string) string {
+	b.t.Helper()
+
 	base, err := url.Parse(b.base)
 	if err != nil {
 		b.t.Fatal(err)
 	}
 	for _, cookie := range b.client.Jar.Cookies(base) {
-		if cookie.Name == "session" {
+		if cookie.Name == name {
 			return cookie.Value
 		}
 	}

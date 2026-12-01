@@ -83,6 +83,8 @@ type Ceremony struct {
 	// PublicKey is a PublicKeyCredentialCreationOptionsJSON or PublicKeyCredentialRequestOptionsJSON, what
 	// PublicKeyCredential.parseCreationOptionsFromJSON and parseRequestOptionsFromJSON take.
 	PublicKey json.RawMessage
+	// Challenge is the ceremony's random challenge in base64url, as the browser's response repeats it.
+	Challenge string
 	// State holds the challenge and what else the second step checks, as JSON.
 	State []byte
 }
@@ -149,6 +151,18 @@ func (rp *RelyingParty) StartSignIn() (Ceremony, error) {
 	}
 
 	return newCeremony(assertion.Response, session)
+}
+
+// SignInChallenge returns the challenge that a browser's sign-in response, an AuthenticationResponseJSON, says
+// it answers, which tells the caller the State of which ceremony to pass to FinishSignIn. It verifies nothing:
+// FinishSignIn checks the challenge against that State, with the rest of the response.
+func SignInChallenge(response []byte) (string, error) {
+	parsed, err := protocol.ParseCredentialRequestResponseBytes(response)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrUnreadable, err)
+	}
+
+	return parsed.Response.CollectedClientData.Challenge, nil
 }
 
 // Stored is a passkey as stored, found by its ID during a sign-in.
@@ -231,7 +245,7 @@ func newCeremony(publicKey any, session *webauthn.SessionData) (Ceremony, error)
 		return Ceremony{}, fmt.Errorf("encode the passkey ceremony: %w", err)
 	}
 
-	return Ceremony{PublicKey: publicKeyJSON, State: state}, nil
+	return Ceremony{PublicKey: publicKeyJSON, Challenge: session.Challenge, State: state}, nil
 }
 
 func readState(state []byte) (webauthn.SessionData, error) {
