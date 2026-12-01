@@ -214,3 +214,50 @@ test('the admin signs in with single sign-on, which links her account by its ver
     await expect(page.getByRole('heading', { name: 'Welcome, Ana Kovač' })).toBeVisible()
   })
 })
+
+test('the admin adds a department and a person in it, opens their page and deactivates them', async ({ page }) => {
+  await addVirtualAuthenticator(page)
+
+  await test.step('sign in and open Departments', async () => {
+    await page.goto(adminLink('login-link', 'ana@example.com'))
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await page.getByRole('button', { name: 'Not now' }).click()
+    await page.getByRole('link', { name: 'Departments' }).click()
+    await expect(page).toHaveTitle('Departments · Performance Reviews')
+  })
+
+  await test.step('add a department', async () => {
+    await page.getByRole('textbox', { name: 'Department name' }).fill('Engineering')
+    await page.getByRole('button', { name: 'Add department' }).click()
+    await expect(page.getByRole('list', { name: 'Departments' })).toContainText('Engineering')
+  })
+
+  await test.step('add a person in it, reporting to Ana', async () => {
+    await page.getByRole('link', { name: 'People', exact: true }).click()
+    await page.getByRole('button', { name: 'Add person' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Add a person' })
+    await dialog.getByRole('textbox', { name: 'Name' }).fill('Cy Babić')
+    await dialog.getByRole('textbox', { name: 'Work email' }).fill('Cy@xn--bcher-kva.de')
+    await dialog.getByRole('textbox', { name: 'Job title' }).fill('Engineer')
+    await dialog.getByRole('combobox', { name: 'Department' }).selectOption({ label: 'Engineering' })
+    await dialog.getByRole('combobox', { name: 'Manager' }).fill('kovac')
+    await page.getByRole('option', { name: /Ana Kovač/ }).click()
+    await dialog.getByRole('button', { name: 'Add person' }).click()
+
+    const row = page.getByRole('row', { name: /^Cy Babić/ })
+    await expect(row).toContainText('Cy@bücher.de')
+    await expect(row).toContainText('Engineering')
+    await expect(row).toContainText('Ana Kovač')
+  })
+
+  await test.step('open their page, and deactivate them', async () => {
+    await page.getByRole('link', { name: 'Cy Babić' }).click()
+    await expect(page.getByRole('heading', { name: 'Cy Babić', level: 1 })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Details' })).toContainText('Ana Kovač')
+
+    await page.getByRole('button', { name: 'More actions for Cy Babić' }).click()
+    await page.getByRole('menuitem', { name: 'Deactivate' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Deactivate' }).click()
+    await expect(page.getByRole('region', { name: 'Details' })).toContainText('Deactivated')
+  })
+})
