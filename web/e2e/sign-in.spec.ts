@@ -33,7 +33,8 @@ test('the first admin sets up, signs out and signs back in with a sign-in link',
     await page.getByRole('menuitem', { name: 'Sign out' }).click()
 
     await expect(page).toHaveURL(/\/sign-in$/)
-    expect(await page.context().cookies()).toEqual([])
+    // The session cookie is gone. The sign-in page may already have set the cookie of its passkey suggestions.
+    expect((await page.context().cookies()).map(({ name }) => name)).not.toContain('session')
 
     await page.goto('/')
     await expect(page).toHaveURL(/\/sign-in\?redirect=%2F$/)
@@ -158,6 +159,58 @@ test('the admin signs in with a code sent by email', async ({ page }) => {
     // Ana deleted her passkey in the test before, so the app suggests one again.
     await expect(page.getByRole('heading', { name: 'Create a passkey' })).toBeVisible()
     await page.getByRole('button', { name: 'Not now' }).click()
+    await expect(page.getByRole('heading', { name: 'Welcome, Ana Kovač' })).toBeVisible()
+  })
+})
+
+// The name the app gives its identity provider, Dex, which the stack runs with the sso profile.
+const singleSignOn = process.env.E2E_SINGLE_SIGN_ON
+
+// Signs in on Dex's login page; every test user's password is "password" (web/e2e/dex.yaml).
+async function signInAtDex(page: Page, email: string) {
+  await expect(page).toHaveURL(/^http:\/\/dex:15556\/dex\//)
+  await page.locator('#login').fill(email)
+  await page.locator('#password').fill('password')
+  await page.getByRole('button', { name: 'Login' }).click()
+}
+
+test('the admin signs in with single sign-on, which links her account by its verified address', async ({ page }) => {
+  test.skip(!singleSignOn, 'Set E2E_SINGLE_SIGN_ON to the name the stack gives Dex, as make e2e and CI do.')
+  await addVirtualAuthenticator(page)
+
+  await test.step('sign in at the provider and come back to the page she was going to', async () => {
+    await page.goto('/settings/security')
+    await expect(page).toHaveURL(/\/sign-in\?redirect=%2Fsettings%2Fsecurity$/)
+    await page.getByRole('button', { name: `Sign in with ${singleSignOn}` }).click()
+    await signInAtDex(page, 'ana@example.com')
+
+    // No step suggesting a passkey: single sign-on is her everyday way in.
+    await expect(page).toHaveURL(/\/settings\/security$/)
+    await expect(page).toHaveTitle('Security · Performance Reviews')
+  })
+
+  await test.step('the redirect back needed the one Lax cookie, and the session cookie stays Strict', async () => {
+    const cookies = await page.context().cookies('http://localhost')
+    expect(cookies).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'session', httpOnly: true, sameSite: 'Strict' }),
+        expect.objectContaining({ name: 'sso', httpOnly: true, sameSite: 'Lax' }),
+      ]),
+    )
+  })
+
+  await test.step('an account whose address the provider did not verify signs no one in', async () => {
+    await signOut(page)
+    await page.getByRole('button', { name: `Sign in with ${singleSignOn}` }).click()
+    await signInAtDex(page, 'bo@example.com')
+
+    await expect(page).toHaveURL(/\/sign-in$/)
+    await expect(page.getByText(`${singleSignOn} didn't confirm that the account's email address is yours`, { exact: false })).toBeVisible()
+  })
+
+  await test.step('the linked account signs in again', async () => {
+    await page.getByRole('button', { name: `Sign in with ${singleSignOn}` }).click()
+    await signInAtDex(page, 'ana@example.com')
     await expect(page.getByRole('heading', { name: 'Welcome, Ana Kovač' })).toBeVisible()
   })
 })

@@ -20,5 +20,15 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    {
+      name: 'chromium',
+      use: {
+        ...devices['Desktop Chrome'],
+        // The identity provider for single sign-on, Dex, has the address http://dex:15556/dex for the app and
+        // the browser alike; the browser finds it at the port compose publishes on this machine.
+        launchOptions: { args: ['--host-resolver-rules=MAP dex 127.0.0.1'] },
+      },
+    },
+  ],
 })

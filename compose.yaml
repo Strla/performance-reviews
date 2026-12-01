@@ -124,5 +124,23 @@ services:
       - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
       - "127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025"
 
+  # An identity provider with test users, for the end-to-end tests of single sign-on: it runs only with the sso
+  # profile. Its issuer is http://dex:15556/dex, so it listens on the port it publishes; see web/e2e/dex.yaml.
+  dex:
+    image: ghcr.io/dexidp/dex:v2.46.1
+    profiles: [sso]
+    command: ["dex", "serve", "/etc/dex/e2e.yaml"]
+    logging: *logging
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ./web/e2e/dex.yaml:/etc/dex/e2e.yaml:ro
+    ports:
+      - "127.0.0.1:15556:15556"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:15556/dex/.well-known/openid-configuration"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
 volumes:
   db-data:

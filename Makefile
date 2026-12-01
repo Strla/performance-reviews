@@ -29,16 +29,17 @@ test:
 	cd web && pnpm test
 
 # The end-to-end tests set up an organization, so they run against a throwaway stack with its own name, image,
-# ports and volume, never the development stack, with Mailpit catching its email. The stack is removed afterwards, also when a test fails, after
-# printing its logs.
+# ports and volume, never the development stack, with Mailpit catching its email and Dex as its identity
+# provider. The stack is removed afterwards, also when a test fails, after printing its logs.
 E2E_ENV := COMPOSE_PROJECT_NAME=performance-reviews-e2e APP_IMAGE=performance-reviews-e2e:local \
 	APP_PORT=18080 APP_URL=http://localhost:18080 DB_PORT=55433 \
-	COMPOSE_PROFILES=mail SMTP_HOST=mailpit SMTP_PORT=1025 SMTP_SECURITY=none SMTP_FROM=reviews@localhost \
-	APP_SECRET=e2e-secret-e2e-secret-e2e-secret-e2e-secret MAILPIT_PORT=18025 MAILPIT_SMTP_PORT=11025
+	COMPOSE_PROFILES=mail,sso SMTP_HOST=mailpit SMTP_PORT=1025 SMTP_SECURITY=none SMTP_FROM=reviews@localhost \
+	APP_SECRET=e2e-secret-e2e-secret-e2e-secret-e2e-secret MAILPIT_PORT=18025 MAILPIT_SMTP_PORT=11025 \
+	OIDC_ISSUER=http://dex:15556/dex OIDC_CLIENT_ID=performance-reviews OIDC_CLIENT_SECRET=e2e-client-secret OIDC_NAME=Dex
 
 e2e:
 	$(E2E_ENV) docker compose up --build --detach --wait --wait-timeout 120 && \
-		(cd web && $(E2E_ENV) E2E_BASE_URL=http://localhost:18080 E2E_MAILPIT_URL=http://localhost:18025 pnpm test:e2e); \
+		(cd web && $(E2E_ENV) E2E_BASE_URL=http://localhost:18080 E2E_MAILPIT_URL=http://localhost:18025 E2E_SINGLE_SIGN_ON=Dex pnpm test:e2e); \
 		status=$$?; \
 		if [ $$status -ne 0 ]; then $(E2E_ENV) docker compose logs --no-color --tail 100; fi; \
 		$(E2E_ENV) docker compose down --volumes; exit $$status
