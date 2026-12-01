@@ -1,12 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
-import { KeyRoundIcon } from 'lucide-react'
+import { KeyRoundIcon, LogInIcon } from 'lucide-react'
 import { useEffect, useEffectEvent, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
-import { getGetSignInMethodsQueryOptions, requestEmailCode, signInWithLink } from '@/api/gen/auth/auth.ts'
+import { getGetSignInMethodsQueryOptions, requestEmailCode, signInWithLink, startSingleSignOn } from '@/api/gen/auth/auth.ts'
 import { signInWithPasskey, startPasskeySignIn } from '@/api/gen/passkeys/passkeys.ts'
 import { AuthLayout } from '@/components/auth-layout'
 import { FormError, FormField, FormLabel } from '@/components/form-field'
@@ -20,11 +20,14 @@ import { useLinkToken } from '@/lib/link-token'
 import { cancelPasskeyRequest, getPasskey, passkeyAutofillAvailable, passkeyErrorMessage, passkeysSupported } from '@/lib/passkeys'
 import { safeRedirect } from '@/lib/redirect'
 import { meQueryOptions, refreshSession } from '@/lib/session'
+import { page, SingleSignOnReason, singleSignOnReasonMessage, singleSignOnStartMessage } from '@/lib/single-sign-on'
 import { pageTitle } from '@/lib/title'
 
 // `redirect` is the page to return to after signing in; anything but a path on this site is dropped.
+// `sso` is why a sign-in with the identity provider signed no one in, when the server sent the browser back.
 const SignInSearch = z.object({
   redirect: z.string().optional().transform((value) => safeRedirect(value)).catch(undefined),
+  sso: SingleSignOnReason.optional().catch(undefined),
 })
 
 // Which ways to sign in the server offers; asked once per page load. Without an answer, the page offers what
@@ -111,16 +114,83 @@ function SignInPage({ token }: { token: string | null }) {
   )
 }
 
-// The ways in without a link: a code by email when the server sends email, and passkeys where the browser can.
+// The ways in without a link: single sign-on when the server is set up with an identity provider, a code by
+// email when it sends email, and passkeys where the browser can.
 function SignInChoices() {
   const { t } = useTranslation()
   const { data: methods } = useQuery(methodsQueryOptions)
+  const singleSignOn = methods?.singleSignOn?.name
 
   if (methods?.emailCode) {
-    return <EmailSignIn />
+    return <EmailSignIn singleSignOn={singleSignOn} />
+  }
+  if (passkeysSupported()) {
+    return <PasskeySignIn singleSignOn={singleSignOn} />
+  }
+  if (singleSignOn) {
+    return (
+      <AuthLayout title={t('signIn.title')} description={t('signIn.sso.onlyBody', { name: singleSignOn })}>
+        <div className="flex flex-col gap-4">
+          <SingleSignOnChoice name={singleSignOn} more={false} />
+        </div>
+      </AuthLayout>
+    )
   }
 
-  return passkeysSupported() ? <PasskeySignIn /> : <AuthLayout title={t('signIn.title')} description={t('signIn.noLinkBody')} />
+  return <AuthLayout title={t('signIn.title')} description={t('signIn.noLinkBody')} />
+}
+
+// The button that signs in with the identity provider, called name, first on the page: a company that set it up
+// signs in with it every day. Above it shows why the last sign-in with the provider failed, once: the reason
+// leaves the address, so reloading the page starts afresh. With more ways in below, an "or" follows.
+function SingleSignOnChoice({ name, more }: { name: string; more: boolean }) {
+  const { t } = useTranslation()
+  const { redirect: target, sso } = Route.useSearch()
+  const router = useRouter()
+  const [reason] = useState(sso)
+  const [leaving, setLeaving] = useState(false)
+  const start = useMutation({
+    mutationFn: () => startSingleSignOn({ redirect: target ?? '/' }),
+    onSuccess: ({ url }) => {
+      setLeaving(true)
+      page.leave(url)
+    },
+  })
+
+  useEffect(() => {
+    if (sso) {
+      void router.navigate({ to: '/sign-in', search: { redirect: target }, replace: true })
+    }
+  }, [router, sso, target])
+
+  const problem = start.isError
+    ? singleSignOnStartMessage(t, start.error, name)
+    : reason
+      ? singleSignOnReasonMessage(t, reason, name)
+      : null
+
+  return (
+    <>
+      {problem && <Alert>{problem}</Alert>}
+      <Button variant="outline" onClick={() => start.mutate()} disabled={start.isPending || leaving} focusableWhenDisabled>
+        <LogInIcon aria-hidden />
+        {t('signIn.sso.button', { name })}
+      </Button>
+      {more && <Or />}
+    </>
+  )
+}
+
+function Or() {
+  const { t } = useTranslation()
+
+  return (
+    <div className="flex items-center gap-3 text-xs text-muted-foreground">
+      <Separator className="flex-1" />
+      {t('signIn.email.or')}
+      <Separator className="flex-1" />
+    </div>
+  )
 }
 
 function Alert({ children }: { children: string }) {
@@ -232,7 +302,7 @@ function usePasskeyAutofill(active: boolean, onSignedIn: () => Promise<void>, on
   return () => setRound((current) => current + 1)
 }
 
-function PasskeySignIn() {
+function PasskeySignIn({ singleSignOn }: { singleSignOn?: string }) {
   const { t } = useTranslation()
   const { mutation, sessionNotKept } = usePasskeySignIn()
 
@@ -242,10 +312,14 @@ function PasskeySignIn() {
   const problem = mutation.isError ? passkeyErrorMessage(t, mutation.error, 'signIn') : null
 
   return (
-    <AuthLayout title={t('signIn.title')} description={t('signIn.passkeyBody')}>
+    <AuthLayout
+      title={t('signIn.title')}
+      description={singleSignOn ? t('signIn.sso.passkeyBody', { name: singleSignOn }) : t('signIn.passkeyBody')}
+    >
       <div className="flex flex-col gap-4">
         {sessionNotKept && <Alert>{t('signIn.sessionNotKept')}</Alert>}
         {problem && <Alert>{problem}</Alert>}
+        {singleSignOn && <SingleSignOnChoice name={singleSignOn} more />}
         <Button onClick={() => mutation.mutate()} disabled={mutation.isPending} focusableWhenDisabled>
           <KeyRoundIcon aria-hidden />
           {t('signIn.passkey')}
@@ -257,8 +331,9 @@ function PasskeySignIn() {
 }
 
 // Signing in with a code sent by email, or with a passkey: the email field also offers the person's passkeys
-// among its suggestions, where the browser can, and a button asks for one in the browser's own dialog.
-function EmailSignIn() {
+// among its suggestions, where the browser can, and a button asks for one in the browser's own dialog. Single
+// sign-on, when set up, comes first, and the passkey button then follows the email form without another "or".
+function EmailSignIn({ singleSignOn }: { singleSignOn?: string }) {
   const { t } = useTranslation()
   const { redirect: target } = Route.useSearch()
   const router = useRouter()
@@ -289,10 +364,14 @@ function EmailSignIn() {
     (passkey.mutation.isError ? passkeyErrorMessage(t, passkey.mutation.error, 'signIn') : null) ?? autofillProblem
 
   return (
-    <AuthLayout title={t('signIn.title')} description={t('signIn.email.body')}>
+    <AuthLayout
+      title={t('signIn.title')}
+      description={singleSignOn ? t('signIn.sso.emailBody', { name: singleSignOn }) : t('signIn.email.body')}
+    >
       <div className="flex flex-col gap-4">
         {passkey.sessionNotKept && <Alert>{t('signIn.sessionNotKept')}</Alert>}
         {problem && <Alert>{problem}</Alert>}
+        {singleSignOn && <SingleSignOnChoice name={singleSignOn} more />}
         <form
           noValidate
           // Enter in the field submits the form even while the button only looks disabled; send once.
@@ -334,11 +413,7 @@ function EmailSignIn() {
         </form>
         {passkeys && (
           <>
-            <div className="flex items-center gap-3 text-xs text-muted-foreground">
-              <Separator className="flex-1" />
-              {t('signIn.email.or')}
-              <Separator className="flex-1" />
-            </div>
+            {!singleSignOn && <Or />}
             <Button variant="outline" onClick={signInWithPasskeyButton} disabled={passkey.mutation.isPending} focusableWhenDisabled>
               <KeyRoundIcon aria-hidden />
               {t('signIn.passkey')}

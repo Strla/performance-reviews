@@ -1,0 +1,46 @@
+# The identity provider for the end-to-end tests of single sign-on, Dex, with test users only. Compose starts it
+# with the sso profile, which `make e2e` and CI's image job turn on.
+#
+# Its issuer must be one address for the app, which reaches Dex by the compose service's name, and for the
+# browser, which Playwright's Chromium sends to 127.0.0.1 for that name (see playwright.config.ts). So Dex
+# listens inside its container on the port compose publishes, and the address is a site of its own, as a real
+# provider's is: the app's cookies then meet the cross-site redirect back that they do in production.
+issuer: http://dex:15556/dex
+
+storage:
+  type: memory
+
+web:
+  http: 0.0.0.0:15556
+
+oauth2:
+  responseTypes: [code]
+  skipApprovalScreen: true
+  pkce:
+    enforce: true
+    codeChallengeMethodsSupported: [S256]
+
+staticClients:
+  - id: performance-reviews
+    name: Performance Reviews
+    secret: e2e-client-secret
+    redirectURIs:
+      # make e2e's stack, and CI's.
+      - http://localhost:18080/api/auth/oidc/callback
+      - http://localhost:8080/api/auth/oidc/callback
+
+enablePasswordDB: true
+
+# Every password is "password": the hash is the one Dex's own examples give for it.
+staticPasswords:
+  - email: ana@example.com
+    hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+    username: ana
+    userID: 4c5f8f7e-0d55-4a8b-9f3e-6d1b2f0a7c11
+    emailVerified: true
+  # An account whose address the provider has not verified, so the app does not link it.
+  - email: bo@example.com
+    hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+    username: bo
+    userID: 8e0d2b4a-6f13-4c7e-a5d9-3b7f1e2c9a44
+    emailVerified: false

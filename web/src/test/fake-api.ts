@@ -41,6 +41,9 @@ export function fakeApi() {
     codeRequestsRefused: false,
     codeGone: false,
     codeTriesLocked: false,
+    // Single sign-on: the provider's name when the server is set up with one, and how a start is answered.
+    singleSignOn: null as string | null,
+    singleSignOnStart: 'ok' as 'ok' | 'unavailable' | 'tooMany',
     userHandle: randomId(32),
     requests: [] as { method: string; path: string; body: unknown }[],
   }
@@ -73,7 +76,14 @@ export function fakeApi() {
 
     switch (`${method} ${path}`) {
       case 'GET /api/auth/methods':
-        return Response.json({ emailCode: state.emailCodes })
+        return Response.json({
+          emailCode: state.emailCodes,
+          ...(state.singleSignOn && { singleSignOn: { name: state.singleSignOn } }),
+        })
+      case 'POST /api/auth/oidc/start':
+        if (!state.singleSignOn || state.singleSignOnStart === 'unavailable') return problem(503, 'Service Unavailable')
+        if (state.singleSignOnStart === 'tooMany') return problem(429, 'Too Many Requests')
+        return Response.json({ url: 'https://sso.example.com/auth?state=fake' })
       case 'POST /api/auth/email-code': {
         if (!state.emailCodes) return problem(503, 'Service Unavailable')
         if (state.codeRequestsRefused) return problem(429, 'Too Many Requests')

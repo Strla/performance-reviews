@@ -83,6 +83,24 @@
       "resent": "We sent a new code. Use the newest one.",
       "resendTooMany": "You asked for a code a moment ago. Wait a minute before asking again.",
       "otherEmail": "Use a different email"
+    },
+    "sso": {
+      "button": "Sign in with {{name}}",
+      "emailBody": "Sign in with {{name}}, get a sign-in code by email, or use a passkey.",
+      "passkeyBody": "Sign in with {{name}}, or use a passkey saved on this device, on your phone or on a security key.",
+      "onlyBody": "Sign in with {{name}}. Lost access? Ask an administrator for a sign-in link.",
+      "startUnavailable": "{{name}} can't be reached right now. Try again in a moment, or sign in another way.",
+      "startTooMany": "Too many sign-ins were started from here. Wait a few minutes and try again.",
+      "reasons": {
+        "cancelled": "Signing in with {{name}} was cancelled.",
+        "expired": "That sign-in took too long or was started in another browser. Try again.",
+        "failed": "Signing in with {{name}} didn't work. Try again, or sign in another way.",
+        "unavailable": "{{name}} can't be reached right now. Try again in a moment, or sign in another way.",
+        "outside": "That {{name}} account isn't part of this organization. Sign in with your work account.",
+        "unverified": "{{name}} didn't confirm that the account's email address is yours, so it can't be linked to your account here. Ask an administrator.",
+        "noAccount": "That {{name}} account can't sign in here. Ask an administrator to add you, or sign in another way.",
+        "deactivated": "Your account here is deactivated. Ask an administrator if you need access."
+      }
     }
   },
   "home": {

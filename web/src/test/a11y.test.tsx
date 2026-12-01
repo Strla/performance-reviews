@@ -65,6 +65,15 @@ describe.each(['light', 'dark'])('in the %s theme', (theme) => {
     expect(await violations()).toEqual([])
   })
 
+  it('the sign-in page with single sign-on, also with a reason it came back', async () => {
+    const api = fakeApi()
+    api.state.emailCodes = true
+    api.state.singleSignOn = 'Acme SSO'
+    const { screen } = await renderApp('/sign-in?sso=no-account')
+    await expect.element(screen.getByText("can't sign in here", { exact: false })).toBeVisible()
+    expect(await violations()).toEqual([])
+  })
+
   it('a sign-in link', async () => {
     const api = fakeApi()
     api.state.signInTokens.add('good')
