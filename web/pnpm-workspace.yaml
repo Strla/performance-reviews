@@ -8,6 +8,10 @@ permissions:
     skills: false
   '@tanstack/router-plugin':
     skills: false
+  '@tanstack/react-table':
+    skills: false
+  '@tanstack/table-core':
+    skills: false
 # Refuse a version published with weaker evidence of where it came from than earlier versions of the same
 # package (a trusted publisher, then provenance, then none), as after a stolen publishing token.
 trustPolicy: no-downgrade

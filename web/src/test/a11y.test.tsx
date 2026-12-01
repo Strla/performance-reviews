@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { animationsDone } from '@/test/animations'
 import { seedPasskey, virtualAuthenticator } from '@/test/authenticator'
-import { ana, fakeApi } from '@/test/fake-api'
+import { ana, anaPerson, fakeApi, personNamed } from '@/test/fake-api'
 import { canMakePasskeys, renderApp, resetBrowser } from '@/test/render-app'
 
 // The app's screens, checked with axe-core for WCAG 2.2 A and AA and axe's best practices, in both themes.
@@ -11,13 +11,13 @@ import { canMakePasskeys, renderApp, resetBrowser } from '@/test/render-app'
 
 const tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']
 
-// Waits for the dialogs' opening animations, then lists what axe finds wrong. An open menu sits at the end of
-// the page, outside the landmarks, as menus that open over a page do; axe's best-practice region rule, which
-// wants all content in landmarks, runs without it, and every other rule with it.
+// Waits for the dialogs' opening animations, then lists what axe finds wrong. An open menu or a combobox's list
+// sits at the end of the page, outside the landmarks, as popups that open over a page do; axe's best-practice
+// region rule, which wants all content in landmarks, runs without them, and every other rule with them.
 async function violations() {
   await animationsDone()
   const all = await axe.run(document, { runOnly: { type: 'tag', values: tags }, rules: { region: { enabled: false } } })
-  const regions = await axe.run({ include: [['body']], exclude: [['[role="menu"]']] }, { runOnly: { type: 'rule', values: ['region'] } })
+  const regions = await axe.run({ include: [['body']], exclude: [['[role="menu"]'], ['[role="listbox"]']] }, { runOnly: { type: 'rule', values: ['region'] } })
 
   return [...all.violations, ...regions.violations].map(({ id, nodes }) => `${id}: ${nodes.map((node) => node.target.join(' ')).join(', ')}`)
 }
@@ -163,6 +163,43 @@ describe.each(['light', 'dark'])('in the %s theme', (theme) => {
     expect(await violations()).toEqual([])
   })
 
+  it('the People list, the person form with its manager picker and an error', async () => {
+    const api = peopleApi()
+    const { screen } = await renderApp('/people')
+    await expect.element(screen.getByRole('columnheader', { name: 'Name' })).toBeVisible()
+    expect(await violations()).toEqual([])
+
+    await screen.getByRole('button', { name: 'Add person' }).click()
+    const dialog = screen.getByRole('dialog', { name: 'Add a person' })
+    await dialog.getByRole('button', { name: 'Add person' }).click()
+    await expect.element(dialog.getByRole('textbox', { name: 'Name' })).toHaveAttribute('aria-invalid', 'true')
+    expect(await violations()).toEqual([])
+
+    await userEvent.fill(dialog.getByRole('combobox', { name: 'Manager' }), 'a')
+    await expect.element(screen.getByRole('option').first()).toBeVisible()
+    expect(await violations()).toEqual([])
+    expect(api.state.people).toHaveLength(3)
+  })
+
+  it('a person page and its deactivate dialog', async () => {
+    const api = peopleApi()
+    const { screen } = await renderApp(`/people/${api.state.people[1]!.id}`)
+    await expect.element(screen.getByRole('heading', { name: 'Bo Horvat', level: 1 })).toBeVisible()
+    expect(await violations()).toEqual([])
+
+    await screen.getByRole('button', { name: 'More actions for Bo Horvat' }).click()
+    await screen.getByRole('menuitem', { name: 'Deactivate' }).click()
+    await expect.element(screen.getByRole('alertdialog')).toBeVisible()
+    expect(await violations()).toEqual([])
+  })
+
+  it('the Departments page', async () => {
+    peopleApi()
+    const { screen } = await renderApp('/admin/departments')
+    await expect.element(screen.getByRole('list', { name: 'Departments' })).toBeVisible()
+    expect(await violations()).toEqual([])
+  })
+
   it('the sidebar on a phone', async () => {
     const api = fakeApi()
     api.state.me = ana
@@ -173,3 +210,14 @@ describe.each(['light', 'dark'])('in the %s theme', (theme) => {
     expect(await violations()).toEqual([])
   })
 })
+
+// Ana, admin, with Bo, an engineer reporting to her, and Cy, who reports to Bo.
+function peopleApi() {
+  const api = fakeApi()
+  api.state.me = ana
+  const engineering = { id: crypto.randomUUID(), name: 'Engineering' }
+  const bo = personNamed('Bo Horvat', { title: 'Engineer', departmentId: engineering.id, managerId: anaPerson.id })
+  api.state.departments = [engineering]
+  api.state.people = [{ ...anaPerson }, bo, personNamed('Cy Babić', { managerId: bo.id })]
+  return api
+}

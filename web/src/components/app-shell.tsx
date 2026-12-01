@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, Outlet } from '@tanstack/react-router'
-import { HouseIcon } from 'lucide-react'
+import { Building2Icon, HouseIcon, UsersIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
+  SidebarGroupLabel,
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
@@ -84,9 +85,34 @@ function AppSidebar() {
                   <span>{t('nav.home')}</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
+              <SidebarMenuItem>
+                {/* Active on a person's page too. */}
+                <SidebarMenuButton tooltip={t('nav.people')} render={<Link to="/people" onClick={closeSheet} activeProps={{ 'data-active': true }} />}>
+                  <UsersIcon />
+                  <span>{t('nav.people')}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
             </SidebarMenu>
           </nav>
         </SidebarGroup>
+        {me?.role === 'admin' && (
+          <SidebarGroup>
+            <nav aria-labelledby="admin-navigation">
+              <SidebarGroupLabel id="admin-navigation">{t('nav.admin')}</SidebarGroupLabel>
+              <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    tooltip={t('nav.departments')}
+                    render={<Link to="/admin/departments" onClick={closeSheet} activeProps={{ 'data-active': true }} />}
+                  >
+                    <Building2Icon />
+                    <span>{t('nav.departments')}</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
+            </nav>
+          </SidebarGroup>
+        )}
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>

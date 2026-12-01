@@ -1,5 +1,5 @@
 import { vi } from 'vitest'
-import type { MeOutput, PasskeyOutput } from '@/api/gen/model'
+import type { MeOutput, PasskeyOutput, PersonChange, PersonOutput } from '@/api/gen/model'
 
 export const ana: MeOutput = {
   id: '0193b0c4-8a9e-7c3e-9a51-6f2d1c0b9e11',
@@ -46,6 +46,10 @@ export function fakeApi() {
     singleSignOnStart: 'ok' as 'ok' | 'unavailable' | 'tooMany',
     // Whether the session is too old to change passkeys, so the server asks the person to sign in again.
     staleSession: false,
+    // The organization's people and departments. Ana, the signed-in admin, should be among the people when a test
+    // shows them; peopleWith() adds her.
+    people: [] as PersonOutput[],
+    departments: [] as { id: string; name: string }[],
     userHandle: randomId(32),
     requests: [] as { method: string; path: string; body: unknown }[],
   }
@@ -55,11 +59,114 @@ export function fakeApi() {
     return shown
   }
 
+  // The people and departments endpoints, with the server's rules: admins change things, members see the active
+  // people, and refused changes answer with the server's problem codes. Undefined for any other path.
+  const peopleRoutes = (method: string, path: string, body: unknown): Response | undefined => {
+    if (!path.startsWith('/api/people') && !path.startsWith('/api/departments')) return undefined
+    const me = state.me
+    if (!me) return problem(401, 'Unauthorized')
+    const admin = me.role === 'admin'
+    const find = (id: string) => state.people.find((person) => person.id === id)
+    const below = (id: string): Set<string> => {
+      const found = new Set<string>()
+      for (const report of state.people.filter(({ managerId }) => managerId === id)) {
+        found.add(report.id)
+        for (const further of below(report.id)) found.add(further)
+      }
+      return found
+    }
+    const emailTaken = (email: string, except?: string) =>
+      state.people.some((person) => person.id !== except && person.email.toLowerCase() === email.toLowerCase())
+    const activeAdmins = () => state.people.filter(({ role, status }) => role === 'admin' && status === 'active')
+
+    if (method === 'GET' && path === '/api/people') {
+      return Response.json(admin ? state.people : state.people.filter(({ status }) => status === 'active'))
+    }
+    if (method === 'GET' && path === '/api/departments') {
+      return Response.json(
+        state.departments.map((department) => ({
+          ...department,
+          peopleCount: state.people.filter(({ departmentId, status }) => departmentId === department.id && status === 'active').length,
+        })),
+      )
+    }
+    if (!admin && method !== 'GET') return problem(403, 'Forbidden')
+
+    if (method === 'POST' && path === '/api/people') {
+      const change = body as PersonChange
+      if (emailTaken(change.email)) return problem(409, 'Conflict', 'email-taken')
+      const added: PersonOutput = { id: crypto.randomUUID(), status: 'active', ...change }
+      state.people.push(added)
+      return Response.json(added, { status: 201 })
+    }
+
+    const personMatch = /^\/api\/people\/([0-9a-f-]{36})(\/deactivate|\/reactivate)?$/.exec(path)
+    if (personMatch) {
+      const [, id = '', action] = personMatch
+      const person = find(id)
+      if (!person || (!admin && person.status !== 'active')) return problem(404, 'Not Found')
+      if (method === 'GET' && !action) return Response.json(person)
+      if (method === 'PUT' && !action) {
+        const change = body as PersonChange
+        if (emailTaken(change.email, id)) return problem(409, 'Conflict', 'email-taken')
+        if (change.managerId && (change.managerId === id || below(id).has(change.managerId))) return problem(409, 'Conflict', 'manager-cycle')
+        if (person.role === 'admin' && change.role !== 'admin' && activeAdmins().length === 1) return problem(409, 'Conflict', 'last-admin')
+        const { title: _t, departmentId: _d, managerId: _m, ...kept } = person
+        const updated: PersonOutput = { ...kept, ...change }
+        state.people[state.people.indexOf(person)] = updated
+        return Response.json(updated)
+      }
+      if (method === 'POST' && action === '/deactivate') {
+        if (id === me.id) return problem(409, 'Conflict', 'own-account')
+        if (person.status !== 'active') return problem(409, 'Conflict', 'status-unchanged')
+        const successor = (body as { reportsMoveTo?: string } | undefined)?.reportsMoveTo ?? person.managerId
+        for (const report of state.people) {
+          if (report.id === successor && report.managerId === id) report.managerId = person.managerId
+        }
+        for (const report of state.people) {
+          if (report.managerId === id && report.status === 'active') report.managerId = successor
+          if (report.managerId === undefined) delete report.managerId
+        }
+        Object.assign(person, { status: 'deactivated', role: 'member', deactivatedAt: new Date().toISOString() })
+        return Response.json(person)
+      }
+      if (method === 'POST' && action === '/reactivate') {
+        if (person.status === 'active') return problem(409, 'Conflict', 'status-unchanged')
+        person.status = 'active'
+        delete person.deactivatedAt
+        return Response.json(person)
+      }
+    }
+
+    if (method === 'POST' && path === '/api/departments') {
+      const { name } = body as { name: string }
+      if (state.departments.some((department) => department.name.toLowerCase() === name.toLowerCase())) return problem(409, 'Conflict', 'department-taken')
+      const added = { id: crypto.randomUUID(), name }
+      state.departments.push(added)
+      return Response.json({ ...added, peopleCount: 0 }, { status: 201 })
+    }
+    const departmentId = /^\/api\/departments\/([0-9a-f-]{36})$/.exec(path)?.[1]
+    const department = state.departments.find(({ id }) => id === departmentId)
+    if (department && method === 'PUT') {
+      department.name = (body as { name: string }).name
+      return Response.json({ ...department, peopleCount: state.people.filter((person) => person.departmentId === department.id).length })
+    }
+    if (department && method === 'DELETE') {
+      state.departments = state.departments.filter(({ id }) => id !== department.id)
+      for (const person of state.people) if (person.departmentId === department.id) delete person.departmentId
+      return new Response(null, { status: 204 })
+    }
+    return problem(404, 'Not Found')
+  }
+
   const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
     const method = init?.method ?? 'GET'
     const path = String(input)
     const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
     state.requests.push({ method, path, body })
+
+    const people = peopleRoutes(method, path, body)
+    if (people) return people
 
     const passkeyId = /^\/api\/me\/passkeys\/([0-9a-f-]{36})$/.exec(path)?.[1]
     if (passkeyId) {
@@ -187,4 +294,13 @@ export function registrationOptions(me: MeOutput, userHandle: string, existing: 
     attestation: 'none',
     timeout: 60_000,
   }
+}
+
+// Ana as a person in the organization, the signed-in admin of most tests.
+export const anaPerson: PersonOutput = { id: ana.id, name: ana.name, email: ana.email, role: 'admin', status: 'active' }
+
+// A person for a test's organization, with a fresh ID.
+export function personNamed(name: string, extra: Partial<PersonOutput> = {}): PersonOutput {
+  const email = `${name.split(' ')[0]!.toLowerCase()}@example.com`
+  return { id: crypto.randomUUID(), name, email, role: 'member', status: 'active', ...extra }
 }

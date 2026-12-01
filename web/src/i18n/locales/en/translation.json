@@ -6,6 +6,8 @@
   },
   "common": {
     "close": "Close",
+    "clear": "Clear",
+    "showOptions": "Show options",
     "tryAgain": "Try again"
   },
   "sidebar": {
@@ -15,7 +17,10 @@
   },
   "nav": {
     "label": "Main",
-    "home": "Home"
+    "home": "Home",
+    "people": "People",
+    "admin": "Admin",
+    "departments": "Departments"
   },
   "account": {
     "role": {
@@ -201,5 +206,146 @@
       "confirm": "Delete passkey",
       "cancel": "Cancel"
     }
+  },
+  "people": {
+    "title": "People",
+    "description": "Everyone in {{organization}}.",
+    "add": "Add person",
+    "search": "Search",
+    "searchPlaceholder": "Name, email or job title",
+    "count_one": "{{count}} person",
+    "count_other": "{{count}} people",
+    "noneMatch": "No one matches these filters.",
+    "filters": {
+      "department": "Department",
+      "allDepartments": "All departments",
+      "noDepartment": "No department",
+      "status": "Status",
+      "active": "Active",
+      "deactivated": "Deactivated",
+      "everyone": "Everyone",
+      "clear": "Clear filters"
+    },
+    "columns": {
+      "name": "Name",
+      "title": "Job title",
+      "department": "Department",
+      "manager": "Manager",
+      "role": "Role"
+    },
+    "caption": "People, sorted by {{column}}, {{direction}}. The buttons in the column headers sort the table.",
+    "ascending": "ascending",
+    "descending": "descending",
+    "range": "{{from}}–{{to}} of {{count}}",
+    "previous": "Previous page",
+    "next": "Next page",
+    "admin": "Admin",
+    "deactivated": "Deactivated",
+    "none": "—",
+    "form": {
+      "addTitle": "Add a person",
+      "addDescription": "They can sign in with this email address right away, with a code by email, single sign-on or a passkey. No invitation is sent.",
+      "editTitle": "Edit {{name}}",
+      "editDescription": "Changes apply as soon as you save them.",
+      "name": "Name",
+      "email": "Work email",
+      "emailChange": "Changing the address emails a notice to the old one.",
+      "title": "Job title",
+      "department": "Department",
+      "noDepartment": "No department",
+      "manager": "Manager",
+      "managerPlaceholder": "Search people",
+      "managerHint": "Leave it empty for someone who reports to no one.",
+      "nobodyFound": "No one found.",
+      "role": "Role",
+      "member": "Member",
+      "memberHint": "Sees the people and their own work.",
+      "admin": "Admin",
+      "adminHint": "Adds people and changes their details, managers and roles.",
+      "cancel": "Cancel",
+      "add": "Add person",
+      "save": "Save changes"
+    },
+    "profile": {
+      "notFound": "There is no such person, or you can't see them.",
+      "back": "Back to People",
+      "actions": "More actions for {{name}}",
+      "edit": "Edit",
+      "deactivate": "Deactivate",
+      "reactivate": "Reactivate",
+      "details": "Details",
+      "email": "Email",
+      "manager": "Manager",
+      "reportsTo": "Reporting line",
+      "department": "Department",
+      "role": "Role",
+      "deactivatedOn": "Deactivated",
+      "deactivatedDate": "{{date, datetime(dateStyle: medium)}}",
+      "noManager": "Reports to no one",
+      "noDepartment": "No department",
+      "reports": "Direct reports",
+      "reportsCount_one": "{{count}} direct report",
+      "reportsCount_other": "{{count}} direct reports",
+      "noReports": "No direct reports.",
+      "saved": "Saved the changes to {{name}}.",
+      "deactivatedStatus": "Deactivated {{name}}.",
+      "reactivatedStatus": "Reactivated {{name}}."
+    },
+    "deactivate": {
+      "title": "Deactivate {{name}}?",
+      "description": "They are signed out everywhere and can no longer sign in. What they wrote stays, and you can reactivate them later.",
+      "admin": "They lose the admin role, and come back as a member if you reactivate them.",
+      "moveReports_one": "Their direct report moves to",
+      "moveReports_other": "Their {{count}} direct reports move to",
+      "moveReportsHint": "Leave it empty to have them report to no one.",
+      "successorRequired": "Choose who their reports move to.",
+      "cancel": "Cancel",
+      "confirm": "Deactivate"
+    },
+    "reactivate": {
+      "title": "Reactivate {{name}}?",
+      "description": "They can sign in again, as a member. They keep their manager if that manager is still active.",
+      "cancel": "Cancel",
+      "confirm": "Reactivate"
+    },
+    "errors": {
+      "emailTaken": "Someone else has this email address.",
+      "managerCycle": "This manager reports to the person, directly or further down. Choose someone else.",
+      "managerInactive": "This manager is deactivated. Choose an active manager.",
+      "lastAdmin": "The organization needs at least one active admin. Make someone else an admin first.",
+      "ownAccount": "You can't deactivate yourself. Ask another admin.",
+      "statusUnchanged": "Someone changed this person in the meantime. Reload the page."
+    }
+  },
+  "admin": {
+    "notAllowedTitle": "Only admins can see this page",
+    "notAllowedBody": "Ask an admin of your organization if you need to change people or departments."
+  },
+  "departments": {
+    "title": "Departments",
+    "description": "Group people into departments to find them faster.",
+    "add": "Add department",
+    "name": "Department name",
+    "people_one": "{{count}} person",
+    "people_other": "{{count}} people",
+    "list": "Departments",
+    "emptyTitle": "No departments yet",
+    "emptyBody": "Add one above, then choose it on a person's details.",
+    "actions": "Actions for {{name}}",
+    "rename": "Rename",
+    "delete": "Delete",
+    "renameTitle": "Rename department",
+    "renameDescription": "The people in it stay in it.",
+    "cancel": "Cancel",
+    "save": "Save",
+    "deleteTitle": "Delete {{name}}?",
+    "deleteBody_zero": "No one is in it.",
+    "deleteBody_one": "Its {{count}} person will have no department.",
+    "deleteBody_other": "Its {{count}} people will have no department.",
+    "deleteConfirm": "Delete department",
+    "added": "Added {{name}}.",
+    "renamed": "Renamed the department to {{name}}.",
+    "deleted": "Deleted {{name}}.",
+    "taken": "A department with this name exists."
   }
 }
