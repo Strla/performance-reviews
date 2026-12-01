@@ -300,11 +300,11 @@ func TestPasskeysAsAPI(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'deactivated' WHERE id = $1", bo.ID); err != nil {
+		if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'deactivated', deactivated_at = now() WHERE id = $1", bo.ID); err != nil {
 			t.Fatal(err)
 		}
 		defer func() {
-			if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'active' WHERE id = $1", bo.ID); err != nil {
+			if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'active', deactivated_at = NULL WHERE id = $1", bo.ID); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -525,7 +525,7 @@ func TestPasskeySignInAsAuth(t *testing.T) {
 			t.Errorf("unknown passkey: err = %v, want no rows", err)
 		}
 
-		if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'deactivated' WHERE id = $1", bo.ID); err != nil {
+		if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'deactivated', deactivated_at = now() WHERE id = $1", bo.ID); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := signIns.GetPasskeyForSignIn(ctx, boKey.CredentialID); !errors.Is(err, pgx.ErrNoRows) {
@@ -538,7 +538,7 @@ func TestPasskeySignInAsAuth(t *testing.T) {
 
 	t.Run("deleting a person deletes their passkeys and open registrations", func(t *testing.T) {
 		boSession := startSession(t, database.Owner, bo.ID)
-		if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'active' WHERE id = $1", bo.ID); err != nil {
+		if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'active', deactivated_at = NULL WHERE id = $1", bo.ID); err != nil {
 			t.Fatal(err)
 		}
 		err := store.AsSession(ctx, boSession, pgx.ReadWrite, func(q *db.Queries) error {

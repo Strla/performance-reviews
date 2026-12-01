@@ -4,6 +4,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -48,11 +49,12 @@ Commands:
   admin revoke-sign-ins <email>
                             sign a person out everywhere and remove their passkeys and single sign-on
                             links, for an account someone else took over; then send them a login-link
+  admin promote <email>     make an active person an admin, when no admin can sign in any more
   healthcheck               exit 0 when the running server reports healthy
   version                   print the version
 
-The admin commands run as the app_owner role (DATABASE_OWNER_URL) and need APP_URL. LOG_LEVEL is debug,
-info (the default), warn or error.
+The admin commands run as the app_owner role (DATABASE_OWNER_URL), need APP_URL, and record what they did in
+the audit log. LOG_LEVEL is debug, info (the default), warn or error.
 `
 
 // version is the app's version, which the image build sets to the commit with -ldflags "-X main.version=…".
@@ -424,9 +426,15 @@ func admin(ctx context.Context, cfg config.Config, args []string) error {
 			return err
 		}
 		return revokeSignIns(ctx, cfg, normalized)
+	case len(args) == 2 && args[0] == "promote":
+		normalized, err := normalizedEmail(args[1])
+		if err != nil {
+			return err
+		}
+		return promote(ctx, cfg, normalized)
 	default:
 		fmt.Fprint(os.Stderr, usage)
-		return errors.New("usage: admin setup-link, admin login-link <email>, or admin revoke-sign-ins <email>")
+		return errors.New("usage: admin setup-link, admin login-link <email>, admin revoke-sign-ins <email>, or admin promote <email>")
 	}
 
 	appURL, err := config.ParseAppURL(cfg.AppURL)
@@ -434,34 +442,30 @@ func admin(ctx context.Context, cfg config.Config, args []string) error {
 		return err
 	}
 
-	pool, err := openOwnerPool(ctx, cfg)
-	if err != nil {
-		return err
-	}
-	defer pool.Close()
-
-	if err := database.CheckMigrated(ctx, pool); err != nil {
-		return err
-	}
-
-	queries := db.New(pool)
 	token, hash := auth.NewToken()
-
 	var link string
 	var expiresAt time.Time
-	if email == "" {
-		link = auth.SetupLink(appURL, token)
-		expiresAt, err = queries.CreateSetupLink(ctx, hash)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return errors.New("setup is already done; to sign someone in, run: admin login-link <email>")
+	err = asOwner(ctx, cfg, func(queries *db.Queries) error {
+		var err error
+		if email == "" {
+			link = auth.SetupLink(appURL, token)
+			expiresAt, err = queries.CreateSetupLink(ctx, hash)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return errors.New("setup is already done; to sign someone in, run: admin login-link <email>")
+			}
+			return err
 		}
-	} else {
+
 		link = auth.SignInLink(appURL, token)
 		expiresAt, err = queries.CreateLoginLink(ctx, db.CreateLoginLinkParams{LinkHash: hash, Email: email})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("no active person has the email address %q", email)
 		}
-	}
+		if err != nil {
+			return err
+		}
+		return recordCommandLineEvent(ctx, queries, "sign_in_link.created", email, nil)
+	})
 	if err != nil {
 		return fmt.Errorf("create the link: %w", err)
 	}
@@ -485,6 +489,60 @@ func normalizedEmail(typed string) (string, error) {
 // link: their passkeys, their single sign-on links and their unused sign-in links. It is for an account someone
 // else took over, who may have added a passkey of their own.
 func revokeSignIns(ctx context.Context, cfg config.Config, email string) error {
+	var revoked db.RevokeSignInsRow
+	err := asOwner(ctx, cfg, func(queries *db.Queries) error {
+		var err error
+		revoked, err = queries.RevokeSignIns(ctx, email)
+		if err != nil {
+			return err
+		}
+		if revoked.People == 0 {
+			return fmt.Errorf("no one has the email address %q", email)
+		}
+		return recordCommandLineEvent(ctx, queries, "person.sign_ins_revoked", email, map[string]any{
+			"sessions": revoked.Sessions, "passkeys": revoked.Passkeys, "single_sign_on_accounts": revoked.Accounts,
+		})
+	})
+	if err != nil {
+		return fmt.Errorf("revoke the sign-ins: %w", err)
+	}
+
+	fmt.Printf("Ended %d sessions, removed %d passkeys and %d single sign-on links of %s.\n", revoked.Sessions, revoked.Passkeys, revoked.Accounts, email)
+	fmt.Fprintf(os.Stderr, "To let them back in, send them a link from: admin login-link %s\n", email)
+	return nil
+}
+
+// promote makes the active person with email an admin: the way back in when no admin can sign in any more.
+func promote(ctx context.Context, cfg config.Config, email string) error {
+	var previous string
+	err := asOwner(ctx, cfg, func(queries *db.Queries) error {
+		promoted, err := queries.PromotePerson(ctx, email)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("no active person has the email address %q", email)
+		}
+		if err != nil {
+			return err
+		}
+		previous = promoted.PreviousRole
+		if previous == "admin" {
+			return nil
+		}
+		return recordCommandLineEvent(ctx, queries, "person.role_changed", email, map[string]any{"from": previous, "to": "admin"})
+	})
+	if err != nil {
+		return fmt.Errorf("make an admin: %w", err)
+	}
+
+	if previous == "admin" {
+		fmt.Printf("%s is an admin already.\n", email)
+	} else {
+		fmt.Printf("%s is now an admin.\n", email)
+	}
+	return nil
+}
+
+// asOwner runs fn in one transaction as app_owner, the role of the admin commands, once migrations have run.
+func asOwner(ctx context.Context, cfg config.Config, fn func(*db.Queries) error) error {
 	pool, err := openOwnerPool(ctx, cfg)
 	if err != nil {
 		return err
@@ -495,17 +553,23 @@ func revokeSignIns(ctx context.Context, cfg config.Config, email string) error {
 		return err
 	}
 
-	revoked, err := db.New(pool).RevokeSignIns(ctx, email)
-	if err != nil {
-		return fmt.Errorf("revoke the sign-ins: %w", err)
+	return pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		return fn(db.New(tx))
+	})
+}
+
+// recordCommandLineEvent adds to the audit log something an admin command did to the person with email.
+func recordCommandLineEvent(ctx context.Context, queries *db.Queries, action, email string, details map[string]any) error {
+	if details == nil {
+		details = map[string]any{}
 	}
-	if revoked.People == 0 {
-		return fmt.Errorf("no one has the email address %q", email)
+	encoded, err := json.Marshal(details)
+	if err != nil {
+		return err
 	}
 
-	fmt.Printf("Ended %d sessions, removed %d passkeys and %d single sign-on links of %s.\n", revoked.Sessions, revoked.Passkeys, revoked.Accounts, email)
-	fmt.Fprintf(os.Stderr, "To let them back in, send them a link from: admin login-link %s\n", email)
-	return nil
+	_, err = queries.RecordCommandLineEvent(ctx, db.RecordCommandLineEventParams{Action: action, Email: email, Details: encoded})
+	return err
 }
 
 // openOwnerPool connects as app_owner, the only role that may run migrations and admin commands.

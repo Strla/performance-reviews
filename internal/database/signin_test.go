@@ -396,7 +396,7 @@ func TestSignInLinksAndSessions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'deactivated' WHERE id = $1", ana.ID); err != nil {
+		if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'deactivated', deactivated_at = now() WHERE id = $1", ana.ID); err != nil {
 			t.Fatal(err)
 		}
 
@@ -411,7 +411,7 @@ func TestSignInLinksAndSessions(t *testing.T) {
 		}
 
 		// Ended, not only refused: reactivating her brings neither back.
-		if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'active' WHERE id = $1", ana.ID); err != nil {
+		if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'active', deactivated_at = NULL WHERE id = $1", ana.ID); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := touch(session); !errors.Is(err, pgx.ErrNoRows) {
@@ -432,7 +432,7 @@ func TestPurgeExpiredSignIns(t *testing.T) {
 	organizationID := createOrganization(t, database.Owner, "Example")
 	ana := createPerson(t, database.Owner, organizationID, "ana@example.com")
 	bo := createPerson(t, database.Owner, organizationID, "bo@example.com")
-	if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'deactivated' WHERE id = $1", bo.ID); err != nil {
+	if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'deactivated', deactivated_at = now() WHERE id = $1", bo.ID); err != nil {
 		t.Fatal(err)
 	}
 

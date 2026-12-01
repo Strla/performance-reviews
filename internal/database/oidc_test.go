@@ -25,7 +25,7 @@ func TestSingleSignOnAsAuth(t *testing.T) {
 	cy := createPerson(t, database.Owner, organizationID, "cy@example.com")
 	deactivate := func(personID uuid.UUID) {
 		t.Helper()
-		if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'deactivated' WHERE id = $1", personID); err != nil {
+		if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'deactivated', deactivated_at = now() WHERE id = $1", personID); err != nil {
 			t.Fatal(err)
 		}
 	}

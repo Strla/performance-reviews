@@ -199,7 +199,7 @@ func TestSignInAndOut(t *testing.T) {
 	if err := json.Unmarshal([]byte(got.body), &me); err != nil {
 		t.Fatal(err)
 	}
-	if me.Name != "Ana" || me.Email != "ana@example.com" || me.Role != api.Admin || me.OrganizationName != "Example" {
+	if me.Name != "Ana" || me.Email != "ana@example.com" || me.Role != api.MeRoleAdmin || me.OrganizationName != "Example" {
 		t.Errorf("me = %+v, want Ana, the admin of Example, with trimmed values", me)
 	}
 

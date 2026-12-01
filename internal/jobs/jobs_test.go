@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/url"
@@ -229,7 +230,7 @@ func TestSendSecurityNotice(t *testing.T) {
 	err := postgres.Owner.QueryRow(ctx, `
 		WITH organization AS (INSERT INTO organizations (name) VALUES ('Example') RETURNING id),
 		ana AS (INSERT INTO people (organization_id, email, name, role) SELECT id, 'ana@example.com', 'Ana', 'admin' FROM organization RETURNING id),
-		bo AS (INSERT INTO people (organization_id, email, name, role, status) SELECT id, 'bo@example.com', 'Bo', 'member', 'deactivated' FROM organization RETURNING id)
+		bo AS (INSERT INTO people (organization_id, email, name, role, status, deactivated_at) SELECT id, 'bo@example.com', 'Bo', 'member', 'deactivated', now() FROM organization RETURNING id)
 		SELECT (SELECT id FROM ana), (SELECT id FROM bo)`).Scan(&ana, &bo)
 	if err != nil {
 		t.Fatal(err)
@@ -237,9 +238,12 @@ func TestSendSecurityNotice(t *testing.T) {
 
 	mailer := &fakeMailer{}
 	worker := &securityNoticeWorker{queries: db.New(postgres.Worker), mail: mailer, appURL: &url.URL{Scheme: "http", Host: "localhost:8080"}, logger: slog.New(slog.DiscardHandler)}
+	at := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+	work := func(args SendSecurityNoticeArgs) error {
+		return worker.Work(ctx, &river.Job[SendSecurityNoticeArgs]{JobRow: &rivertype.JobRow{ID: 1, Attempt: 1}, Args: args})
+	}
 	notice := func(person uuid.UUID, change string) error {
-		at := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
-		return worker.Work(ctx, &river.Job[SendSecurityNoticeArgs]{JobRow: &rivertype.JobRow{ID: 1, Attempt: 1}, Args: SendSecurityNoticeArgs{PersonID: person, Change: change, PasskeyName: "Phone", At: at}})
+		return work(SendSecurityNoticeArgs{PersonID: person, Change: change, PasskeyName: "Phone", At: at})
 	}
 
 	if err := notice(ana, PasskeyAdded); err != nil {
@@ -261,5 +265,31 @@ func TestSendSecurityNotice(t *testing.T) {
 	}
 	if removed.Subject != "A passkey was removed from your account" || !strings.Contains(removed.Body, "http://localhost:8080/settings/security") {
 		t.Errorf("removed: %+v", removed)
+	}
+
+	// A changed email address is told to the old one; becoming an admin, to the person.
+	if err := work(SendSecurityNoticeArgs{PersonID: ana, Change: EmailChanged, OldEmail: "ana.old@example.com", At: at}); err != nil {
+		t.Fatal(err)
+	}
+	if err := work(SendSecurityNoticeArgs{PersonID: ana, Change: MadeAdmin, At: at}); err != nil {
+		t.Fatal(err)
+	}
+	if err := work(SendSecurityNoticeArgs{PersonID: bo, Change: EmailChanged, OldEmail: "bo.old@example.com", At: at}); err != nil {
+		t.Fatal(err)
+	}
+	if len(mailer.sent) != 4 {
+		t.Fatalf("sent %d emails, want 4, none for a deactivated person", len(mailer.sent))
+	}
+	changed, admin := mailer.sent[2], mailer.sent[3]
+	if changed.To != "ana.old@example.com" || changed.Subject != "The email address of your account was changed" || !strings.Contains(changed.Body, "this one no longer signs you in") {
+		t.Errorf("email changed: %+v", changed)
+	}
+	if admin.To != "ana@example.com" || admin.Subject != "You are now an admin" || !strings.Contains(admin.Body, "localhost:8080, on 1 December 2026 at 09:30 UTC") {
+		t.Errorf("made admin: %+v", admin)
+	}
+
+	err = work(SendSecurityNoticeArgs{PersonID: ana, Change: "something-else", At: at})
+	if !strings.Contains(fmt.Sprint(err), "unknown change") {
+		t.Errorf("an unknown change: err = %v, want it cancelled", err)
 	}
 }

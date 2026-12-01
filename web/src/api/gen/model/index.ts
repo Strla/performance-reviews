@@ -5,10 +5,17 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from "./addDepartmentBody.zod.ts";
+export * from "./addPersonBody.zod.ts";
 export * from "./badRequestResponse.zod.ts";
 export * from "./completeSetupBody.zod.ts";
+export * from "./conflictResponse.zod.ts";
 export * from "./createPasskeyBody.zod.ts";
 export * from "./crossOriginResponse.zod.ts";
+export * from "./deactivatePersonBody.zod.ts";
+export * from "./deactivation.zod.ts";
+export * from "./department.zod.ts";
+export * from "./departmentChange.zod.ts";
 export * from "./emailCodeRequest.zod.ts";
 export * from "./emailCodeSignIn.zod.ts";
 export * from "./emailSignInOffResponse.zod.ts";
@@ -18,12 +25,16 @@ export * from "./health.zod.ts";
 export * from "./linkSignIn.zod.ts";
 export * from "./me.zod.ts";
 export * from "./newPasskey.zod.ts";
+export * from "./notAdminResponse.zod.ts";
 export * from "./notFoundResponse.zod.ts";
 export * from "./passkey.zod.ts";
 export * from "./passkeyAssertion.zod.ts";
 export * from "./passkeyChange.zod.ts";
 export * from "./passkeyOptions.zod.ts";
+export * from "./person.zod.ts";
+export * from "./personChange.zod.ts";
 export * from "./problem.zod.ts";
+export * from "./renameDepartmentBody.zod.ts";
 export * from "./renamePasskeyBody.zod.ts";
 export * from "./requestEmailCodeBody.zod.ts";
 export * from "./setup.zod.ts";
@@ -40,3 +51,4 @@ export * from "./startSingleSignOnBody.zod.ts";
 export * from "./tooManyRequestsResponse.zod.ts";
 export * from "./unauthorizedResponse.zod.ts";
 export * from "./unexpectedErrorResponse.zod.ts";
+export * from "./updatePersonBody.zod.ts";
