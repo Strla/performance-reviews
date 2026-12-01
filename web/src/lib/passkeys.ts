@@ -40,30 +40,68 @@ export async function canCreatePasskeyHere(): Promise<boolean> {
   }
 }
 
-let pending: AbortController | undefined
+// Whether the browser offers passkeys among the suggestions of a field marked autocomplete="username webauthn"
+// (Chrome 108, Firefox 119, Safari 16), so the person can pick one without pressing a button first.
+export async function passkeyAutofillAvailable(): Promise<boolean> {
+  if (!passkeysSupported()) {
+    return false
+  }
 
-// Browsers run one passkey request at a time and reject a second one, so each request cancels the one before;
-// that one then rejects with an AbortError, which passkeyErrorMessage keeps quiet about.
-function nextSignal(): AbortSignal {
-  pending?.abort()
-  pending = new AbortController()
-  return pending.signal
+  try {
+    if (typeof PublicKeyCredential.getClientCapabilities === 'function') {
+      const capabilities = await PublicKeyCredential.getClientCapabilities()
+      return capabilities.conditionalGet === true
+    }
+    return (await PublicKeyCredential.isConditionalMediationAvailable?.()) === true
+  } catch {
+    return false
+  }
+}
+
+let pending: { controller: AbortController; done: Promise<unknown> } | undefined
+
+// Browsers run one passkey request at a time and reject a second one, so each request cancels the one before,
+// which then rejects with an AbortError that passkeyErrorMessage keeps quiet about, and waits for it to end:
+// Safari otherwise asks for an extra confirmation on the next request (WebKit bug 258642).
+async function run<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const previous = pending
+  if (previous) {
+    previous.controller.abort()
+    await previous.done.then(
+      () => undefined,
+      () => undefined,
+    )
+  }
+
+  const controller = new AbortController()
+  const done = request(controller.signal)
+  pending = { controller, done }
+  try {
+    return await done
+  } finally {
+    if (pending?.done === done) {
+      pending = undefined
+    }
+  }
 }
 
 // Cancels the passkey request in progress, if any, such as when the page that started it closes.
 export function cancelPasskeyRequest() {
-  pending?.abort()
-  pending = undefined
+  pending?.controller.abort()
 }
 
 // Asks the browser for a passkey with the server's sign-in options and returns the response for the server.
-export async function getPasskey(options: PasskeyOptionsOutput): Promise<PasskeyAssertion> {
-  const signal = nextSignal()
-  const credential = await navigator.credentials.get({
-    // The server sends a PublicKeyCredentialRequestOptionsJSON; the contract leaves it free-form.
-    publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options.publicKey as unknown as PublicKeyCredentialRequestOptionsJSON),
-    signal,
-  })
+// A conditional request shows the person's passkeys among the email field's suggestions and waits, without a
+// time limit, until they pick one; otherwise the browser asks in a dialog of its own.
+export async function getPasskey(options: PasskeyOptionsOutput, mediation?: 'conditional'): Promise<PasskeyAssertion> {
+  const credential = await run((signal) =>
+    navigator.credentials.get({
+      // The server sends a PublicKeyCredentialRequestOptionsJSON; the contract leaves it free-form.
+      publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options.publicKey as unknown as PublicKeyCredentialRequestOptionsJSON),
+      signal,
+      ...(mediation && { mediation }),
+    }),
+  )
 
   return toResponse(credential)
 }
@@ -71,11 +109,12 @@ export async function getPasskey(options: PasskeyOptionsOutput): Promise<Passkey
 // Asks the browser to create a passkey with the server's registration options and returns the response for
 // the server.
 export async function createPasskey(options: PasskeyOptionsOutput): Promise<PasskeyAssertion> {
-  const signal = nextSignal()
-  const credential = await navigator.credentials.create({
-    publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options.publicKey as unknown as PublicKeyCredentialCreationOptionsJSON),
-    signal,
-  })
+  const credential = await run((signal) =>
+    navigator.credentials.create({
+      publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options.publicKey as unknown as PublicKeyCredentialCreationOptionsJSON),
+      signal,
+    }),
+  )
 
   return toResponse(credential)
 }

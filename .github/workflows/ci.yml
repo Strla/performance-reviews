@@ -151,12 +151,15 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm exec playwright install --with-deps --only-shell chromium
 
-      # Sets up the first admin with a link from the admin command, signs out and signs back in with a sign-in
-      # link, in a real browser; it fails on any console error, uncaught exception or CSP violation.
+      # Sets up the first admin with a link from the admin command, signs out and back in with a sign-in link,
+      # with a passkey and with a code by email, in a real browser; it fails on any console error, uncaught
+      # exception or CSP violation.
       - name: Run the end-to-end tests
         run: cd web && pnpm test:e2e
         env:
           E2E_BASE_URL: http://localhost:8080
+          # .env.example starts Mailpit with the mail profile; the tests read the codes the app sends from it.
+          E2E_MAILPIT_URL: http://localhost:8025
 
       - name: Upload the end-to-end test report
         if: failure()

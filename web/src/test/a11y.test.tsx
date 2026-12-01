@@ -1,6 +1,6 @@
 import axe from 'axe-core'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { page } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import { seedPasskey, virtualAuthenticator } from '@/test/authenticator'
 import { ana, fakeApi } from '@/test/fake-api'
 import { canMakePasskeys, renderApp, resetBrowser } from '@/test/render-app'
@@ -40,6 +40,28 @@ describe.each(['light', 'dark'])('in the %s theme', (theme) => {
 
     await screen.getByRole('button', { name: 'Sign in with a passkey' }).click()
     await expect.element(screen.getByText("didn't finish", { exact: false })).toBeVisible()
+    expect(await violations()).toEqual([])
+  })
+
+  it('the sign-in page with email codes, and the code step with its errors', async () => {
+    const api = fakeApi()
+    api.state.emailCodes = true
+    const { screen } = await renderApp('/sign-in')
+    await expect.element(screen.getByRole('textbox', { name: 'Email' })).toBeVisible()
+    expect(await violations()).toEqual([])
+
+    await screen.getByRole('button', { name: 'Email me a code' }).click()
+    await expect.element(screen.getByRole('textbox', { name: 'Email' })).toHaveAttribute('aria-invalid', 'true')
+    expect(await violations()).toEqual([])
+
+    await userEvent.fill(screen.getByRole('textbox', { name: 'Email' }), 'ana@example.com')
+    await screen.getByRole('button', { name: 'Email me a code' }).click()
+    await expect.element(screen.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+    expect(await violations()).toEqual([])
+
+    await userEvent.fill(screen.getByRole('textbox', { name: 'Code' }), '111111')
+    await screen.getByRole('button', { name: 'Sign in' }).click()
+    await expect.element(screen.getByRole('textbox', { name: 'Code' })).toHaveAttribute('aria-invalid', 'true')
     expect(await violations()).toEqual([])
   })
 

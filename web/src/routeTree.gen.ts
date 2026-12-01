@@ -14,6 +14,7 @@ import { Route as SetupRouteImport } from './routes/setup'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as AuthenticatedShellRouteImport } from './routes/_authenticated/_shell'
 import { Route as AuthenticatedCreatePasskeyRouteImport } from './routes/_authenticated/create-passkey'
+import { Route as SignInCodeRouteImport } from './routes/sign-in_.code'
 import { Route as AuthenticatedShellIndexRouteImport } from './routes/_authenticated/_shell/index'
 import { Route as AuthenticatedShellSettingsSecurityRouteImport } from './routes/_authenticated/_shell/settings/security'
 
@@ -41,6 +42,11 @@ const AuthenticatedCreatePasskeyRoute =
     path: '/create-passkey',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const SignInCodeRoute = SignInCodeRouteImport.update({
+  id: '/sign-in_/code',
+  path: '/sign-in/code',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedShellIndexRoute = AuthenticatedShellIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -58,6 +64,7 @@ export interface FileRoutesByFullPath {
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
   '/create-passkey': typeof AuthenticatedCreatePasskeyRoute
+  '/sign-in/code': typeof SignInCodeRoute
   '/settings/security': typeof AuthenticatedShellSettingsSecurityRoute
 }
 export interface FileRoutesByTo {
@@ -65,6 +72,7 @@ export interface FileRoutesByTo {
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
   '/create-passkey': typeof AuthenticatedCreatePasskeyRoute
+  '/sign-in/code': typeof SignInCodeRoute
   '/settings/security': typeof AuthenticatedShellSettingsSecurityRoute
 }
 export interface FileRoutesById {
@@ -74,15 +82,27 @@ export interface FileRoutesById {
   '/sign-in': typeof SignInRoute
   '/_authenticated/_shell': typeof AuthenticatedShellRouteWithChildren
   '/_authenticated/create-passkey': typeof AuthenticatedCreatePasskeyRoute
+  '/sign-in_/code': typeof SignInCodeRoute
   '/_authenticated/_shell/': typeof AuthenticatedShellIndexRoute
   '/_authenticated/_shell/settings/security': typeof AuthenticatedShellSettingsSecurityRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/setup' | '/sign-in' | '/create-passkey' | '/settings/security'
+    | '/'
+    | '/setup'
+    | '/sign-in'
+    | '/create-passkey'
+    | '/sign-in/code'
+    | '/settings/security'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/setup' | '/sign-in' | '/create-passkey' | '/settings/security'
+  to:
+    | '/'
+    | '/setup'
+    | '/sign-in'
+    | '/create-passkey'
+    | '/sign-in/code'
+    | '/settings/security'
   id:
     | '__root__'
     | '/_authenticated'
@@ -90,6 +110,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/_authenticated/_shell'
     | '/_authenticated/create-passkey'
+    | '/sign-in_/code'
     | '/_authenticated/_shell/'
     | '/_authenticated/_shell/settings/security'
   fileRoutesById: FileRoutesById
@@ -98,6 +119,7 @@ export interface RootRouteChildren {
   AuthenticatedRoute: typeof AuthenticatedRouteWithChildren
   SetupRoute: typeof SetupRoute
   SignInRoute: typeof SignInRoute
+  SignInCodeRoute: typeof SignInCodeRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -136,6 +158,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/create-passkey'
       preLoaderRoute: typeof AuthenticatedCreatePasskeyRouteImport
       parentRoute: typeof AuthenticatedRoute
+    }
+    '/sign-in_/code': {
+      id: '/sign-in_/code'
+      path: '/sign-in/code'
+      fullPath: '/sign-in/code'
+      preLoaderRoute: typeof SignInCodeRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_authenticated/_shell/': {
       id: '/_authenticated/_shell/'
@@ -186,6 +215,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRoute: AuthenticatedRouteWithChildren,
   SetupRoute: SetupRoute,
   SignInRoute: SignInRoute,
+  SignInCodeRoute: SignInCodeRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
