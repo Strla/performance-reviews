@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { EllipsisIcon, KeyRoundIcon, LogOutIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import type { TFunction } from 'i18next'
-import { useRef, useState, type RefObject } from 'react'
+import { useRef, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
@@ -54,6 +54,7 @@ function SecurityPage() {
   const { data: passkeys = [] } = useQuery(passkeysQuery)
   const add = useAddPasskey()
   const addButton = useRef<HTMLButtonElement>(null)
+  const passkeysHeading = useRef<HTMLHeadingElement>(null)
   const openings = useRef(0)
   const [renaming, setRenaming] = useState<DialogState | null>(null)
   const [deleting, setDeleting] = useState<DialogState | null>(null)
@@ -72,7 +73,7 @@ function SecurityPage() {
       <section aria-labelledby="passkeys-heading" className="flex flex-col gap-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex flex-col gap-1">
-            <h2 id="passkeys-heading" className="text-base font-medium">
+            <h2 id="passkeys-heading" ref={passkeysHeading} tabIndex={-1} className="text-base font-medium outline-none">
               {t('passkeys.security.passkeysTitle')}
             </h2>
             <p className="text-sm text-muted-foreground">{t('passkeys.security.passkeysBody')}</p>
@@ -153,8 +154,9 @@ function SecurityPage() {
           passkey={deleting.passkey}
           last={passkeys.length === 1}
           open={deleting.open}
-          // A deleted passkey's row and menu are gone; the Add button is the nearest thing to go back to.
-          focusAfterDelete={addButton}
+          // A deleted passkey's row and menu are gone; the Add button is the nearest thing to go back to, or the
+          // section's heading in a browser without passkeys, which has no Add button.
+          focusAfterDelete={() => addButton.current ?? passkeysHeading.current}
           onClose={(deleted) => {
             setDeleting(closeIn(deleting.id))
             if (deleted) announce(t('passkeys.security.deleted', { name: deleting.passkey.name }))
@@ -281,7 +283,7 @@ function DeleteDialog({
   passkey: PasskeyOutput
   last: boolean
   open: boolean
-  focusAfterDelete: RefObject<HTMLElement | null>
+  focusAfterDelete: () => HTMLElement | null
   onClose: (deleted?: boolean) => void
 }) {
   const { t } = useTranslation()
@@ -302,7 +304,7 @@ function DeleteDialog({
   return (
     // While the delete runs, Escape and Cancel do nothing: the dialog closes once the answer is in.
     <AlertDialog open={open} onOpenChange={(next) => !next && !mutation.isPending && onClose()}>
-      <AlertDialogContent finalFocus={() => (deleted.current ? focusAfterDelete.current : null)}>
+      <AlertDialogContent finalFocus={() => (deleted.current ? focusAfterDelete() : null)}>
         <AlertDialogHeader>
           <AlertDialogTitle className="wrap-anywhere">{t('passkeys.delete.title', { name: passkey.name })}</AlertDialogTitle>
           <AlertDialogDescription>{t('passkeys.delete.body')}</AlertDialogDescription>
@@ -346,7 +348,9 @@ function OtherDevices() {
           {t('passkeys.security.signOutOthers')}
         </Button>
       </div>
-      <p role="status" className="text-sm text-muted-foreground empty:hidden">
+      {/* Always there, empty until it has something to say, so screen readers hear what is put in it; when
+          empty, its negative margin takes back the section's gap above it. */}
+      <p role="status" className="text-sm text-muted-foreground empty:-mt-3">
         {mutation.isSuccess &&
           (mutation.data.ended === 0
             ? t('passkeys.security.noOtherDevices')

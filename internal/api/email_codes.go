@@ -16,6 +16,7 @@ import (
 	"github.com/strla/performance-reviews/internal/auth"
 	"github.com/strla/performance-reviews/internal/clientip"
 	"github.com/strla/performance-reviews/internal/database/db"
+	"github.com/strla/performance-reviews/internal/emailaddress"
 	"github.com/strla/performance-reviews/internal/jobs"
 )
 
@@ -63,11 +64,12 @@ func (s *Server) RequestEmailCode(ctx context.Context, request RequestEmailCodeR
 		return RequestEmailCode503ApplicationProblemPlusJSONResponse{EmailSignInOffApplicationProblemPlusJSONResponse(problem(http.StatusServiceUnavailable, emailSignInOffDetail))}, nil
 	}
 
-	var email string
+	var typed string
 	if request.Body != nil {
-		email = strings.TrimSpace(request.Body.Email)
+		typed = request.Body.Email
 	}
-	if !validEmail(email) {
+	email, valid := emailaddress.Normalize(typed)
+	if !valid {
 		return RequestEmailCode400ApplicationProblemPlusJSONResponse{BadRequestApplicationProblemPlusJSONResponse(problem(http.StatusBadRequest, "Enter an email address such as name@example.com."))}, nil
 	}
 

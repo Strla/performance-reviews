@@ -50,7 +50,7 @@ function CodeStep() {
       // The answer only sets the session cookie; ask the server who is signed in now.
       const signedIn = await refreshSession(queryClient)
       if (signedIn) {
-        router.history.replace(await afterLinkSignIn(queryClient, target ?? '/'))
+        void router.navigate({ href: await afterLinkSignIn(queryClient, target ?? '/'), replace: true })
       } else {
         setSessionNotKept(true)
       }
@@ -120,7 +120,11 @@ function CodeStep() {
           </Button>
         </form>
         <div className="flex flex-col gap-2 text-sm">
-          {resend.isSuccess && <p role="status">{t('signIn.code.resent')}</p>}
+          {/* Always there, empty until a code was sent again, so screen readers hear it; when empty, its negative
+              margin takes back the gap below it. */}
+          <p role="status" className="empty:-mb-2">
+            {resend.isSuccess && t('signIn.code.resent')}
+          </p>
           {resend.isError && (
             <p role="alert" className="text-destructive">
               {emailCodeErrorMessage(t, resend.error, 'resend')}

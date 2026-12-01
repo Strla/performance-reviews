@@ -1,7 +1,17 @@
 import type { TFunction } from 'i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
-import { canCreatePasskeyHere, daysFromToday, defaultPasskeyName, passkeyErrorMessage, passkeysSupported } from './passkeys'
+import type { PasskeyOptionsOutput } from '@/api/gen/model'
+import {
+  cancelPasskeyRequest,
+  canCreatePasskeyHere,
+  daysFromToday,
+  defaultPasskeyName,
+  getPasskey,
+  passkeyAutofillAvailable,
+  passkeyErrorMessage,
+  passkeysSupported,
+} from './passkeys'
 
 // Returns the key and its options, so the test checks which message was chosen.
 const t = ((key: string, options?: Record<string, unknown>) => (options ? `${key} ${JSON.stringify(options)}` : key)) as unknown as TFunction
@@ -10,6 +20,7 @@ const apiError = (status: number) => Object.assign(new Error('request failed'), 
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 describe('passkeyErrorMessage', () => {
@@ -117,11 +128,12 @@ describe('passkey support', () => {
     expect(passkeysSupported()).toBe(false)
   })
 
-  const browser = (capabilities: Partial<Record<string, boolean>> | undefined, platformAuthenticator = false) =>
+  const browser = (capabilities: Partial<Record<string, boolean>> | undefined, platformAuthenticator = false, conditionalMediation = false) =>
     vi.stubGlobal('PublicKeyCredential', {
       parseCreationOptionsFromJSON: () => ({}),
       parseRequestOptionsFromJSON: () => ({}),
       isUserVerifyingPlatformAuthenticatorAvailable: () => Promise.resolve(platformAuthenticator),
+      isConditionalMediationAvailable: () => Promise.resolve(conditionalMediation),
       ...(capabilities && { getClientCapabilities: () => Promise.resolve(capabilities) }),
     })
 
@@ -141,6 +153,17 @@ describe('passkey support', () => {
     await expect(canCreatePasskeyHere()).resolves.toBe(true)
   })
 
+  it.each([
+    { name: 'the capabilities say so', capabilities: { conditionalGet: true }, conditionalMediation: false, want: true },
+    { name: 'the capabilities say no', capabilities: { conditionalGet: false }, conditionalMediation: true, want: false },
+    { name: 'the capabilities leave it out', capabilities: {}, conditionalMediation: true, want: true },
+    { name: 'an older browser says so', capabilities: undefined, conditionalMediation: true, want: true },
+    { name: 'an older browser says no', capabilities: undefined, conditionalMediation: false, want: false },
+  ])('offers passkeys among a field\'s suggestions when $name: $want', async ({ capabilities, conditionalMediation, want }) => {
+    browser(capabilities, false, conditionalMediation)
+    await expect(passkeyAutofillAvailable()).resolves.toBe(want)
+  })
+
   it('suggests nothing when the browser fails to answer', async () => {
     vi.stubGlobal('PublicKeyCredential', {
       parseCreationOptionsFromJSON: () => ({}),
@@ -148,5 +171,37 @@ describe('passkey support', () => {
       getClientCapabilities: () => Promise.reject(new Error('not now')),
     })
     await expect(canCreatePasskeyHere()).resolves.toBe(false)
+  })
+})
+
+describe('passkey requests', () => {
+  const options = { publicKey: {} } as PasskeyOptionsOutput
+  const ending = (promise: Promise<unknown>) =>
+    Promise.race([
+      promise.then(
+        () => 'resolved',
+        (error: Error) => error.name,
+      ),
+      new Promise((resolve) => setTimeout(() => resolve('still waiting'), 500)),
+    ])
+
+  it('cancels a request that still waits for the one before it to end, before it reaches the browser', async () => {
+    vi.stubGlobal('PublicKeyCredential', { parseRequestOptionsFromJSON: () => ({}) })
+    // Each request ends 50 ms after it is cancelled, as a browser closing its dialog does.
+    const get = vi.fn<(request: CredentialRequestOptions) => Promise<never>>(
+      (request) =>
+        new Promise((_, reject) => {
+          request.signal?.addEventListener('abort', () => setTimeout(() => reject(request.signal?.reason), 50))
+        }),
+    )
+    vi.stubGlobal('navigator', { credentials: { get } })
+
+    const first = getPasskey(options)
+    const second = getPasskey(options)
+    cancelPasskeyRequest()
+
+    expect(await ending(first)).toBe('AbortError')
+    expect(await ending(second)).toBe('AbortError')
+    expect(get).toHaveBeenCalledTimes(1)
   })
 })

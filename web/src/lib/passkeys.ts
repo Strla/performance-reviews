@@ -48,9 +48,10 @@ export async function passkeyAutofillAvailable(): Promise<boolean> {
   }
 
   try {
+    // A browser leaves out of its capabilities those it is unsure of; the older question answers then.
     if (typeof PublicKeyCredential.getClientCapabilities === 'function') {
       const capabilities = await PublicKeyCredential.getClientCapabilities()
-      return capabilities.conditionalGet === true
+      if ('conditionalGet' in capabilities) return capabilities.conditionalGet === true
     }
     return (await PublicKeyCredential.isConditionalMediationAvailable?.()) === true
   } catch {
@@ -62,19 +63,22 @@ let pending: { controller: AbortController; done: Promise<unknown> } | undefined
 
 // Browsers run one passkey request at a time and reject a second one, so each request cancels the one before,
 // which then rejects with an AbortError that passkeyErrorMessage keeps quiet about, and waits for it to end:
-// Safari otherwise asks for an extra confirmation on the next request (WebKit bug 258642).
+// Safari otherwise asks for an extra confirmation on the next request (WebKit bug 258642). A request is the
+// pending one from the moment it is made, so cancelling while it waits stops it before it reaches the browser.
 async function run<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const previous = pending
-  if (previous) {
-    previous.controller.abort()
-    await previous.done.then(
-      () => undefined,
-      () => undefined,
-    )
-  }
-
   const controller = new AbortController()
-  const done = request(controller.signal)
+  const done = (async () => {
+    if (previous) {
+      previous.controller.abort()
+      await previous.done.then(
+        () => undefined,
+        () => undefined,
+      )
+    }
+    controller.signal.throwIfAborted()
+    return request(controller.signal)
+  })()
   pending = { controller, done }
   try {
     return await done

@@ -68,7 +68,7 @@ function GoTo({ href }: { href: string }) {
   const router = useRouter()
 
   useEffect(() => {
-    router.history.replace(href)
+    void router.navigate({ href, replace: true })
   }, [router, href])
 
   return null
@@ -87,7 +87,7 @@ function SignInPage({ token }: { token: string | null }) {
       // The answer only sets the session cookie; ask the server who is signed in now.
       const signedIn = await refreshSession(queryClient)
       if (signedIn) {
-        router.history.replace(await afterLinkSignIn(queryClient, target ?? '/'))
+        void router.navigate({ href: await afterLinkSignIn(queryClient, target ?? '/'), replace: true })
       } else {
         setSessionNotKept(true)
       }
@@ -156,8 +156,8 @@ function SingleSignOnChoice({ name, more }: { name: string; more: boolean }) {
   const start = useMutation({
     mutationFn: () => startSingleSignOn({ redirect: target ?? '/' }),
     onSuccess: ({ url }) => {
-      setLeaving(true)
       page.leave(url)
+      setLeaving(true)
     },
   })
 
@@ -166,6 +166,16 @@ function SingleSignOnChoice({ name, more }: { name: string; more: boolean }) {
       void router.navigate({ to: '/sign-in', search: { redirect: target }, replace: true })
     }
   }, [router, sso, target])
+
+  // Back from the provider's page, a browser may show this page as it was left, from its back/forward cache:
+  // the button works again.
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) setLeaving(false)
+    }
+    window.addEventListener('pageshow', restored)
+    return () => window.removeEventListener('pageshow', restored)
+  }, [])
 
   const problem = start.isError
     ? singleSignOnStartMessage(t, start.error, name)
@@ -217,7 +227,7 @@ function usePasskeySignIn() {
   const finish = async () => {
     const signedIn = await refreshSession(queryClient)
     if (signedIn) {
-      router.history.replace(target ?? '/')
+      void router.navigate({ href: target ?? '/', replace: true })
     } else {
       setSessionNotKept(true)
     }
@@ -275,10 +285,12 @@ function usePasskeyAutofill(active: boolean, onSignedIn: () => Promise<void>, on
       let assertion
       try {
         assertion = await getPasskey(options, 'conditional')
-      } catch (error) {
-        // Cancelled for a newer offer or for the button, or the browser gave up offering passkeys, as some do
-        // at once when there are none: nobody picked anything, so there is nothing to say.
-        if (!(error instanceof DOMException && error.name === 'AbortError')) clearTimeout(next)
+      } catch {
+        // Cancelled for a newer offer, which has its own renewal, or for the button, whose failure restarts the
+        // offers; or the browser gave up offering passkeys, as some do at once when there are none. Nobody
+        // picked anything, so there is nothing to say, and nothing to renew: a renewal now would cancel the
+        // button's request in the browser's dialog.
+        clearTimeout(next)
         return
       }
       clearTimeout(next)
@@ -401,7 +413,12 @@ function EmailSignIn({ singleSignOn }: { singleSignOn?: string }) {
                       restartAutofill()
                     }
                   }}
-                  type="email"
+                  // A text field with the email keyboard: Chromium turns an international domain typed in an
+                  // <input type="email"> into its ASCII form. Passkey suggestions work in text fields too.
+                  type="text"
+                  inputMode="email"
+                  autoCapitalize="none"
+                  autoCorrect="off"
                   autoComplete="username webauthn"
                   // oxlint-disable-next-line jsx-a11y/no-autofocus
                   autoFocus

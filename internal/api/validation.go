@@ -2,10 +2,11 @@ package api
 
 import (
 	"fmt"
-	"net/mail"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/strla/performance-reviews/internal/emailaddress"
 )
 
 // Details of the 401 problems, which the session middleware sends too.
@@ -21,24 +22,24 @@ const SessionChallenge = `Cookie realm="api"`
 const (
 	maxTokenLength       = 64
 	maxNameLength        = 200
-	maxEmailLength       = 254
 	maxPasskeyNameLength = 100
 
 	badLinkDetail = "The link's token is missing or too long; open the link again."
 )
 
-// validateSetup returns the setup request with surrounding spaces trimmed, or why it is not valid. It checks
-// what the contract states, and at least what the database's constraints check.
+// validateSetup returns the setup request with surrounding spaces trimmed and the address normalized, or why it
+// is not valid. It checks what the contract states, and at least what the database's constraints check.
 func validateSetup(body *Setup) (Setup, string) {
 	if body == nil {
 		return Setup{}, "The request has no body."
 	}
 
+	email, validEmail := emailaddress.Normalize(body.Email)
 	setup := Setup{
 		Token:            body.Token,
 		OrganizationName: strings.TrimSpace(body.OrganizationName),
 		Name:             strings.TrimSpace(body.Name),
-		Email:            strings.TrimSpace(body.Email),
+		Email:            email,
 	}
 
 	switch {
@@ -52,7 +53,7 @@ func validateSetup(body *Setup) (Setup, string) {
 		return Setup{}, fmt.Sprintf("Your name must have 1 to %d characters.", maxNameLength)
 	case !readable(setup.Name):
 		return Setup{}, "Your name contains a character that cannot be used, such as a control character."
-	case !validEmail(setup.Email):
+	case !validEmail:
 		return Setup{}, "Enter an email address such as name@example.com."
 	}
 
@@ -78,14 +79,4 @@ func readable(text string) bool {
 	return !strings.ContainsFunc(text, func(r rune) bool {
 		return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)
 	})
-}
-
-// validEmail accepts a bare address, such as ana@example.com, and not a display name with an address.
-func validEmail(email string) bool {
-	if len(email) > maxEmailLength || !readable(email) {
-		return false
-	}
-
-	address, err := mail.ParseAddress(email)
-	return err == nil && address.Name == "" && address.Address == email
 }

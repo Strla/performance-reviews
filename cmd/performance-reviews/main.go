@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -24,6 +23,7 @@ import (
 	"github.com/strla/performance-reviews/internal/config"
 	"github.com/strla/performance-reviews/internal/database"
 	"github.com/strla/performance-reviews/internal/database/db"
+	"github.com/strla/performance-reviews/internal/emailaddress"
 	"github.com/strla/performance-reviews/internal/httpserver"
 	"github.com/strla/performance-reviews/internal/jobs"
 	"github.com/strla/performance-reviews/internal/mail"
@@ -406,9 +406,17 @@ func admin(ctx context.Context, cfg config.Config, args []string) error {
 	switch {
 	case len(args) == 1 && args[0] == "setup-link":
 	case len(args) == 2 && args[0] == "login-link":
-		email = strings.TrimSpace(args[1])
+		normalized, err := normalizedEmail(args[1])
+		if err != nil {
+			return err
+		}
+		email = normalized
 	case len(args) == 2 && args[0] == "revoke-sign-ins":
-		return revokeSignIns(ctx, cfg, strings.TrimSpace(args[1]))
+		normalized, err := normalizedEmail(args[1])
+		if err != nil {
+			return err
+		}
+		return revokeSignIns(ctx, cfg, normalized)
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		return errors.New("usage: admin setup-link, admin login-link <email>, or admin revoke-sign-ins <email>")
@@ -455,6 +463,15 @@ func admin(ctx context.Context, cfg config.Config, args []string) error {
 	fmt.Fprintf(os.Stderr, "The link works once, until %s.\n", expiresAt.UTC().Format("2006-01-02 15:04 MST"))
 
 	return nil
+}
+
+// normalizedEmail returns typed in the form the app stores addresses, or why it is not an address.
+func normalizedEmail(typed string) (string, error) {
+	email, ok := emailaddress.Normalize(typed)
+	if !ok {
+		return "", fmt.Errorf("%q is not an email address such as name@example.com", typed)
+	}
+	return email, nil
 }
 
 // revokeSignIns signs the person with email out everywhere and removes every way they sign in but a new sign-in

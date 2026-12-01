@@ -158,6 +158,15 @@ func TestEmailCodeSignIn(t *testing.T) {
 	wantProblem(t, "a wrong code for an unknown address", stranger.do(http.MethodPost, "/api/auth/email-code/sign-in", api.EmailCodeSignIn{Code: "000001"}, nil),
 		http.StatusForbidden, "not right")
 
+	// An international domain is one address in either form: Chromium sends the ASCII form from email fields.
+	if _, err := postgres.Owner.Exec(ctx, `INSERT INTO people (organization_id, email, name, role) SELECT id, 'bo@bücher.de', 'Bo', 'member' FROM organizations`); err != nil {
+		t.Fatal(err)
+	}
+	bo := newBrowser(t, server.URL)
+	wantStatus(t, "a code for an international domain in ASCII form", bo.do(http.MethodPost, "/api/auth/email-code", api.EmailCodeRequest{Email: "bo@xn--bcher-kva.de"}, nil), http.StatusAccepted)
+	boCode := inbox.code(t, "bo@bücher.de")
+	wantStatus(t, "Bo's code", bo.do(http.MethodPost, "/api/auth/email-code/sign-in", api.EmailCodeSignIn{Code: boCode}, nil), http.StatusNoContent)
+
 	// A client over its own limit cannot use up an address's limits. Behind a trusted proxy, each request names its
 	// client in X-Forwarded-For.
 	behindProxy := withEmail

@@ -50,10 +50,15 @@ export function singleSignOnStartMessage(t: TFunction, error: unknown, name: str
   }
 }
 
-// Leaves the app for the identity provider's page. An object, so that tests can stand in for the browser,
+// Leaves the app for the identity provider's page, which the server named. Only a web address is followed: a
+// javascript: or data: URL would run in this page. An object, so that tests can stand in for the browser,
 // which cannot follow a page to another site.
 export const page = {
   leave(url: string) {
-    window.location.assign(url)
+    const target = new URL(url, window.location.href)
+    if (target.protocol !== 'https:' && target.protocol !== 'http:') {
+      throw new Error(`The identity provider's address is not a web address: ${target.protocol}`)
+    }
+    window.location.assign(target)
   },
 }

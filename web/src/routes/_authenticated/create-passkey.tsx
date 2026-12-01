@@ -28,7 +28,7 @@ function CreatePasskeyStep() {
   const { redirect: target } = Route.useSearch()
   const router = useRouter()
   const add = useAddPasskey()
-  const goOn = () => router.history.replace(target ?? '/')
+  const goOn = () => void router.navigate({ href: target ?? '/', replace: true })
 
   if (add.isSuccess) {
     return (

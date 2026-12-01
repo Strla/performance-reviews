@@ -184,6 +184,8 @@ Managed Postgres usually requires TLS: RDS rejects unencrypted connections from 
 
 The app matches email addresses whatever the case of their ASCII letters: it compares `lower(email)` under the C collation, which changes only A to Z, the same on every machine. Look-alike letters such as the Turkish dotted İ never match an i, and moving the database between servers or images needs no `REINDEX`.
 
+Before storing or comparing an address, from a form, an admin command or an identity provider, the app brings it to one form: Unicode Normalization Form C, with the domain in Unicode as IDNA maps it for lookup (UTS #46), which lowercases it. So `ana@Bücher.de`, `ana@xn--bcher-kva.de` and `ana@bücher.de` are one address, stored as the last.
+
 ### Updating an install from before passkeys
 
 Passkeys brought the `app_auth` role, which the setup script creates; until it exists, `migrate` stops with "the database role app_auth does not exist". The script is safe to run again, so add the role by running it once more:
