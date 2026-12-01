@@ -33,7 +33,8 @@ test('the first admin sets up, signs out and signs back in with a sign-in link',
     await page.getByRole('menuitem', { name: 'Sign out' }).click()
 
     await expect(page).toHaveURL(/\/sign-in$/)
-    expect(await page.context().cookies()).toEqual([])
+    // The session cookie is gone. The sign-in page may already have set the cookie of its passkey suggestions.
+    expect((await page.context().cookies()).map(({ name }) => name)).not.toContain('session')
 
     await page.goto('/')
     await expect(page).toHaveURL(/\/sign-in\?redirect=%2F$/)
