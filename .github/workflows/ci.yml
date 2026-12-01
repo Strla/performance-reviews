@@ -32,11 +32,22 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: setup-go
         with:
           go-version-file: go.mod
-          cache-dependency-path: |
-            go.sum
-            tools/go.sum
+          cache: false
+
+      # Pull requests read the Go cache that main saved and save none of their own: the repository's 10 GB of
+      # Actions cache then holds main's caches, instead of a copy for each pull request that changed go.sum.
+      - name: Restore the Go module and build caches
+        id: go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum', 'tools/go.sum') }}
+          restore-keys: go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-
 
       - name: Build and lint the frontend
         run: |
@@ -76,6 +87,15 @@ jobs:
       - name: Check Go code for known vulnerabilities
         run: go tool govulncheck ./...
 
+      - name: Save the Go module and build caches
+        if: github.event_name == 'push' && steps.go-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -84,8 +104,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # The test job alone writes the Go cache: both jobs would use the same key, and the lint job,
-      # which finishes first, would save a cache without the test job's race-detector builds.
+      # The test job alone writes the Go cache, on main: the lint job would save one without the test job's
+      # race-detector builds.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -98,7 +118,7 @@ jobs:
       - name: Lint the workflow files
         run: make actionlint
 
-      - name: Check versions agree across the Dockerfile, go.mod, .nvmrc, package.json, compose and tests
+      - name: Check versions agree across the Dockerfile, go.mod, .nvmrc and package.json
         run: make check-versions
 
   image:
@@ -121,14 +141,21 @@ jobs:
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
+      # Only main writes the image's layer cache, which pull requests read, for the same reason as the Go cache.
       - name: Build the image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           load: true
           tags: performance-reviews:local
+          build-args: VERSION=${{ github.sha }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max' || '' }}
+
+      - name: Check the image's version and health check
+        run: |
+          test "$(docker run --rm performance-reviews:local version)" = "$GITHUB_SHA"
+          docker image inspect --format '{{json .Config.Healthcheck.Test}}' performance-reviews:local | grep -q healthcheck
 
       - name: Start the database, run the migrations and start the app
         run: |

@@ -147,6 +147,8 @@ The app never connects as a superuser. [`deploy/postgres/bootstrap.sql`](deploy/
 | `app_auth` | the `serve` command (`DATABASE_AUTH_URL`), for passkey sign-ins and single sign-on only | start the session of a passkey sign-in or a single sign-on that the server verified, through six database functions, and read the passkeys' public keys; nothing else |
 | `app_worker` | the `serve` command (`DATABASE_WORKER_URL`), for background jobs | work River's job queue, and delete expired sign-ins through one database function |
 
+`app_api` also adds jobs to River's queue in the transaction that needs them, so it can read every job's row and set a job's kind; a job holds IDs, never codes, tokens or addresses.
+
 `migrate` refuses to run as any role but `app_owner`. `serve` refuses to start if `DATABASE_URL` does not use `app_api`, `DATABASE_AUTH_URL` does not use `app_auth` or `DATABASE_WORKER_URL` does not use `app_worker`, if any of them is, or is a member of, a superuser, a role that bypasses row-level security or another of the app's roles, if it owns tables, or if a migration has not been applied. The app sets its session time limits itself when it connects; a setting in the database URL overrides one, written either as `&statement_timeout=30s` or as `&options=-c%20statement_timeout%3D30s`.
 
 ### Using your own Postgres
@@ -173,10 +175,13 @@ For example AWS RDS, Cloud SQL or Azure, where there is no superuser. It needs P
 3. Build the image, then run it without compose's database, with the URLs in env files:
 
    ```bash
-   docker build --pull -t performance-reviews:local .
-   docker run --rm --env-file migrate.env performance-reviews:local migrate
-   docker run -d --restart unless-stopped --log-driver local -p 127.0.0.1:8080:8080 --env-file app.env performance-reviews:local
+   docker build -t performance-reviews:local .
+   docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges --env-file migrate.env performance-reviews:local migrate
+   docker run -d --restart unless-stopped --log-driver local --read-only --cap-drop ALL --security-opt no-new-privileges \
+     -p 127.0.0.1:8080:8080 --env-file app.env performance-reviews:local
    ```
+
+   The binary writes no files and listens above port 1024, so it runs on a read-only filesystem with no Linux capabilities, as compose runs it. The Dockerfile pins its base images by digest, so `--pull` is not needed; the image's health check runs its `healthcheck` command.
 
    `migrate.env` holds `DATABASE_OWNER_URL` (as `app_owner`) and `app.env` holds `DATABASE_URL` (as `app_api`), `DATABASE_AUTH_URL` (as `app_auth`) and `DATABASE_WORKER_URL` (as `app_worker`); both hold `APP_URL`. The admin commands use `migrate.env`: `docker run --rm --env-file migrate.env performance-reviews:local admin setup-link`.
 
@@ -241,14 +246,14 @@ sqlc reads the migrations as its schema and parses them with the PostgreSQL 17 g
 | `make up` / `make down` | start the whole stack with compose, building the image first / stop it, keeping the database |
 | `make web` | build the frontend into `web/dist`, which the binary embeds |
 | `make run` | frontend plus binary, then `migrate` and `serve` outside Docker; export `.env` first, as above |
-| `make test` | Go tests with the race detector, then the frontend tests; each Go package's database tests share one Postgres in Docker, with a database of their own per test, and without Docker they are skipped (in CI they fail) |
+| `make test` | Go tests with the race detector, then the frontend tests; each Go package's database tests share one Postgres in Docker, with a database of their own per test, and without Docker they are skipped (in CI they fail); the tests run the Postgres and Mailpit images that `compose.yaml` names |
 | `make e2e` | builds its own image (`performance-reviews-e2e:local`) and runs the end-to-end tests against a throwaway stack (project `performance-reviews-e2e`, port 18080) with Mailpit and Dex, an identity provider with test users (`web/e2e/dex.yaml`, compose's `sso` profile), removed afterwards, with the stack's logs printed when a test fails; the development stack's image and database are never touched |
-| `make lint` | `make actionlint` (the workflow files), `make check-versions` (Node, Go, pnpm, Postgres and Mailpit versions agree across files), golangci-lint and oxlint |
+| `make lint` | `make actionlint` (the workflow files), `make check-versions` (the Node, Go and pnpm versions agree across files, and the Dockerfile pins its base images by digest), golangci-lint and oxlint |
 | `make vuln` | govulncheck on the Go code (the weekly Audit workflow also checks the tools module) |
 | `make generate` | regenerate the Go server code and the TypeScript client after editing `api/openapi.yaml`, and the query code after editing a migration or a query in `internal/database/queries/` (run `make web` once first) |
 | `make build` | frontend plus a static binary in `bin/` |
 
-The binary's commands are `migrate` (as `app_owner`), `serve` (as `app_api`, `app_auth` for passkey sign-ins and single sign-on, and `app_worker` for background jobs, once migrations have run), `admin setup-link`, `admin login-link <email>` and `admin revoke-sign-ins <email>` (as `app_owner`), and `healthcheck` (used by the container health check, since the image has no shell). `serve` and the admin commands need `APP_URL`. `serve` logs to stdout, in JSON, at the level `LOG_LEVEL` sets (debug, info, the default, warn or error); the other commands keep stdout for what they print, such as a link, and log to stderr. `serve` warns when the database's schema is newer than its own migrations, as after rolling back to an older release.
+The binary's commands are `migrate` (as `app_owner`), `serve` (as `app_api`, `app_auth` for passkey sign-ins and single sign-on, and `app_worker` for background jobs, once migrations have run), `admin setup-link`, `admin login-link <email>` and `admin revoke-sign-ins <email>` (as `app_owner`), `healthcheck` (used by the image's health check, since the image has no shell) and `version`. `serve` and the admin commands need `APP_URL`. `serve` logs to stdout, in JSON, at the level `LOG_LEVEL` sets (debug, info, the default, warn or error); the other commands keep stdout for what they print, such as a link, and log to stderr. `serve` warns when the database's schema is newer than its own migrations, as after rolling back to an older release.
 
 ## Frontend conventions
 

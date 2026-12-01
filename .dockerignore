@@ -15,3 +15,5 @@ web/.tanstack
 web/.vitest
 web/playwright-report
 web/test-results
+web/coverage
+web/**/*.local

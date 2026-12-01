@@ -18,10 +18,8 @@ import (
 	"github.com/testcontainers/testcontainers-go/modules/mailpit"
 
 	"github.com/strla/performance-reviews/internal/config"
+	"github.com/strla/performance-reviews/internal/database/databasetest"
 )
-
-// mailpitImage is the Mailpit that compose runs for development.
-const mailpitImage = "axllent/mailpit:v1.34.0"
 
 func startMailpit(t *testing.T) (smtp config.SMTP, api string) {
 	t.Helper()
@@ -29,7 +27,13 @@ func startMailpit(t *testing.T) (smtp config.SMTP, api string) {
 		testcontainers.SkipIfProviderIsNotHealthy(t)
 	}
 
-	ctr, err := mailpit.Run(t.Context(), mailpitImage,
+	// The Mailpit that compose runs for development.
+	image, err := databasetest.ComposeImage("mailpit")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctr, err := mailpit.Run(t.Context(), image,
 		testcontainers.WithHostConfigModifier(func(hostConfig *container.HostConfig) {
 			loopback := []network.PortBinding{{HostIP: netip.MustParseAddr("127.0.0.1"), HostPort: "0"}}
 			hostConfig.PortBindings = network.PortMap{

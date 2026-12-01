@@ -4,8 +4,6 @@ TOOL := go -C tools tool
 NODE_VERSION := $(shell cat .nvmrc)
 GO_VERSION := $(shell sed -n 's/^go \([0-9]*\.[0-9]*\).*/\1/p' go.mod)
 PNPM_VERSION := $(shell sed -n 's/.*"packageManager": "pnpm@\([^"]*\)".*/\1/p' web/package.json)
-POSTGRES_IMAGE := $(shell sed -n 's/^ *image: \(postgres:[^ ]*\)$$/\1/p' compose.yaml)
-MAILPIT_IMAGE := $(shell sed -n 's/^ *image: \(axllent\/mailpit:[^ ]*\)$$/\1/p' compose.yaml)
 
 .PHONY: web generate build run test e2e lint actionlint check-versions vuln up down
 
@@ -52,12 +50,10 @@ actionlint:
 	$(TOOL) actionlint
 
 check-versions:
-	@test -n '$(NODE_VERSION)' -a -n '$(GO_VERSION)' -a -n '$(PNPM_VERSION)' -a -n '$(POSTGRES_IMAGE)' -a -n '$(MAILPIT_IMAGE)' || (echo 'check-versions could not read a version from .nvmrc, go.mod, web/package.json or compose.yaml' && exit 1)
-	@grep -qx 'FROM node:$(NODE_VERSION)-alpine AS web' Dockerfile || (echo 'The Dockerfile does not use node:$(NODE_VERSION)-alpine, the Node version in .nvmrc' && exit 1)
-	@grep -qx 'FROM golang:$(GO_VERSION)-alpine AS build' Dockerfile || (echo 'The Dockerfile does not use golang:$(GO_VERSION)-alpine, the Go version in go.mod' && exit 1)
+	@test -n '$(NODE_VERSION)' -a -n '$(GO_VERSION)' -a -n '$(PNPM_VERSION)' || (echo 'check-versions could not read a version from .nvmrc, go.mod or web/package.json' && exit 1)
+	@grep -qxE 'FROM node:$(NODE_VERSION)-alpine@sha256:[0-9a-f]{64} AS web' Dockerfile || (echo 'The Dockerfile does not use node:$(NODE_VERSION)-alpine pinned by digest, the Node version in .nvmrc' && exit 1)
+	@grep -qxE 'FROM golang:$(GO_VERSION)-alpine@sha256:[0-9a-f]{64} AS build' Dockerfile || (echo 'The Dockerfile does not use golang:$(GO_VERSION)-alpine pinned by digest, the Go version in go.mod' && exit 1)
 	@grep -qx 'RUN npm install --global pnpm@$(PNPM_VERSION)' Dockerfile || (echo 'The Dockerfile does not install pnpm@$(PNPM_VERSION), the version in web/package.json' && exit 1)
-	@grep -qF '"$(POSTGRES_IMAGE)"' internal/database/databasetest/databasetest.go || (echo 'The database tests do not use $(POSTGRES_IMAGE), the image in compose.yaml' && exit 1)
-	@grep -qF '"$(MAILPIT_IMAGE)"' internal/mail/mail_test.go || (echo 'The mail tests do not use $(MAILPIT_IMAGE), the image in compose.yaml' && exit 1)
 
 vuln:
 	go tool govulncheck ./...
