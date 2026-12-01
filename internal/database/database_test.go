@@ -75,12 +75,14 @@ func TestMigrate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// River's job queue is a Go migration besides the SQL files.
+	migrations := len(files) + 1
 	applied, err := Migrate(t.Context(), db.Owner)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(applied) != len(files) || applied[0] != 1 || !slices.IsSorted(applied) {
-		t.Errorf("first run applied %v, want every one of the %d migrations in order", applied, len(files))
+	if len(applied) != migrations || applied[0] != 1 || !slices.IsSorted(applied) {
+		t.Errorf("first run applied %v, want every one of the %d migrations in order", applied, migrations)
 	}
 
 	applied, err = Migrate(t.Context(), db.Owner)
@@ -88,22 +90,24 @@ func TestMigrate(t *testing.T) {
 		t.Fatalf("second run applied %v, %v; want nothing", applied, err)
 	}
 
-	if !tableExists(t, db.Owner, "organizations") {
-		t.Fatal("organizations table was not created")
+	for _, table := range []string{"organizations", "river_job"} {
+		if !tableExists(t, db.Owner, table) {
+			t.Fatalf("%s table was not created", table)
+		}
 	}
 
 	if err := CheckMigrated(t.Context(), db.API); err != nil {
 		t.Fatalf("CheckMigrated after migrating: %v", err)
 	}
 
-	err = checkMigrated(t.Context(), db.API, withPendingMigration(t))
+	err = checkMigrated(t.Context(), db.API, withPendingMigration(t), goose.WithGoMigrations(riverMigration(db.API)))
 	if err == nil || !strings.Contains(err.Error(), "have not been applied") {
 		t.Fatalf("CheckMigrated with a pending migration: err = %v, want \"have not been applied\"", err)
 	}
 
 	databaseVersion, appVersion, err := SchemaVersions(t.Context(), db.API)
-	if err != nil || databaseVersion != appVersion || appVersion != int64(len(files)) {
-		t.Errorf("SchemaVersions = %d, %d, %v; want both %d", databaseVersion, appVersion, err, len(files))
+	if err != nil || databaseVersion != appVersion || appVersion != int64(migrations) {
+		t.Errorf("SchemaVersions = %d, %d, %v; want both %d", databaseVersion, appVersion, err, migrations)
 	}
 
 	// An older release, which knows only the first three migrations, sees a newer schema.
@@ -116,8 +120,28 @@ func TestMigrate(t *testing.T) {
 		older[strings.TrimPrefix(name, "migrations/")] = &fstest.MapFile{Data: data}
 	}
 	databaseVersion, appVersion, err = schemaVersions(t.Context(), db.API, older)
-	if err != nil || databaseVersion != int64(len(files)) || appVersion != 3 {
-		t.Errorf("an older release's SchemaVersions = %d, %d, %v; want %d and 3", databaseVersion, appVersion, err, len(files))
+	if err != nil || databaseVersion != int64(migrations) || appVersion != 3 {
+		t.Errorf("an older release's SchemaVersions = %d, %d, %v; want %d and 3", databaseVersion, appVersion, err, migrations)
+	}
+}
+
+// River's job queue is a Go migration, which serve must count among the pending ones: a database migrated by
+// goose without it lacks River's tables.
+func TestCheckMigratedCountsRiversMigration(t *testing.T) {
+	t.Parallel()
+	db := databasetest.Start(t)
+
+	files, err := fs.Sub(migrationFiles, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrate(t.Context(), db.Owner, files); err != nil {
+		t.Fatal(err)
+	}
+
+	err = CheckMigrated(t.Context(), db.API)
+	if err == nil || !strings.Contains(err.Error(), "have not been applied") {
+		t.Errorf("CheckMigrated without River's migration: err = %v, want \"have not been applied\"", err)
 	}
 }
 
@@ -131,13 +155,13 @@ func TestMigrationsGoDownAndUpAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	migrations, err := fs.Sub(migrationFiles, "migrations")
+	files, river, err := appMigrations(db.Owner)
 	if err != nil {
 		t.Fatal(err)
 	}
 	conn := stdlib.OpenDBFromPool(db.Owner)
 	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations)
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, files, river)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,8 +169,10 @@ func TestMigrationsGoDownAndUpAgain(t *testing.T) {
 	if _, err := provider.DownTo(ctx, 0); err != nil {
 		t.Fatalf("down: %v", err)
 	}
-	if tableExists(t, db.Owner, "organizations") {
-		t.Fatal("organizations is still there after going all the way down")
+	for _, table := range []string{"organizations", "river_job", "river_migration"} {
+		if tableExists(t, db.Owner, table) {
+			t.Fatalf("%s is still there after going all the way down", table)
+		}
 	}
 
 	if _, err := provider.Up(ctx); err != nil {
@@ -328,11 +354,14 @@ func TestRoles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Run("the request and auth roles pass their startup checks", func(t *testing.T) {
+	t.Run("the request, auth and worker roles pass their startup checks", func(t *testing.T) {
 		if err := CheckRequestRole(ctx, db.API); err != nil {
 			t.Error(err)
 		}
 		if err := CheckAuthRole(ctx, db.Auth); err != nil {
+			t.Error(err)
+		}
+		if err := CheckWorkerRole(ctx, db.Worker); err != nil {
 			t.Error(err)
 		}
 	})
@@ -359,12 +388,18 @@ func TestRoles(t *testing.T) {
 		if err := CheckAuthRole(ctx, db.API); err == nil || !strings.Contains(err.Error(), "DATABASE_AUTH_URL must use the app_auth role") {
 			t.Errorf("app_api as the auth role: err = %v", err)
 		}
+		if err := CheckWorkerRole(ctx, db.API); err == nil || !strings.Contains(err.Error(), "DATABASE_WORKER_URL must use the app_worker role") {
+			t.Errorf("app_api as the worker role: err = %v", err)
+		}
 	})
 
 	t.Run("the owner and the superuser fail the startup check", func(t *testing.T) {
 		for name, pool := range map[string]*pgxpool.Pool{"app_owner": db.Owner, "superuser": db.Superuser} {
 			if err := CheckRequestRole(ctx, pool); err == nil {
 				t.Errorf("%s passed the request-role check", name)
+			}
+			if err := CheckWorkerRole(ctx, pool); err == nil {
+				t.Errorf("%s passed the worker-role check", name)
 			}
 		}
 	})
@@ -466,6 +501,21 @@ func TestRoles(t *testing.T) {
 			"passkeys app_api SELECT",
 			"passkeys.name app_api UPDATE",
 			"people app_api SELECT",
+			"purge_expired_sign_ins() app_worker EXECUTE",
+			"river_job app_worker DELETE",
+			"river_job app_worker INSERT",
+			"river_job app_worker SELECT",
+			"river_job app_worker UPDATE",
+			"river_job_id_seq app_worker USAGE",
+			"river_job_state_in_bitmask() app_worker EXECUTE",
+			"river_leader app_worker DELETE",
+			"river_leader app_worker INSERT",
+			"river_leader app_worker SELECT",
+			"river_leader app_worker UPDATE",
+			"river_queue app_worker DELETE",
+			"river_queue app_worker INSERT",
+			"river_queue app_worker SELECT",
+			"river_queue app_worker UPDATE",
 			"start_passkey_session() app_auth EXECUTE",
 			"take_passkey_registration() app_api EXECUTE",
 			"take_passkey_sign_in() app_auth EXECUTE",

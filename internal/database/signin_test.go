@@ -401,3 +401,75 @@ func TestSignInLinksAndSessions(t *testing.T) {
 		}
 	})
 }
+
+func TestPurgeExpiredSignIns(t *testing.T) {
+	t.Parallel()
+	database := migrated(t)
+	ctx := t.Context()
+	worker := db.New(database.Worker)
+
+	organizationID := createOrganization(t, database.Owner, "Example")
+	ana := createPerson(t, database.Owner, organizationID, "ana@example.com")
+	bo := createPerson(t, database.Owner, organizationID, "bo@example.com")
+	if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'deactivated' WHERE id = $1", bo.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	insert := func(statement string, args ...any) []byte {
+		t.Helper()
+		hash := newHash()
+		if _, err := database.Owner.Exec(ctx, statement, append([]any{hash}, args...)...); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+		return hash
+	}
+
+	live := map[string][]byte{
+		"session":  insert("INSERT INTO sessions (token_hash, person_id) VALUES ($1, $2)", ana.ID),
+		"link":     insert("INSERT INTO one_time_links (token_hash, purpose, person_id, expires_at) VALUES ($1, 'login', $2, now() + interval '15 minutes')", ana.ID),
+		"ceremony": insert("INSERT INTO passkey_ceremonies (token_hash, session_data) VALUES ($1, '{}')"),
+	}
+	for _, expired := range []struct {
+		name, statement string
+		person          uuid.UUID
+	}{
+		{"idle session", "INSERT INTO sessions (token_hash, person_id, created_at, last_seen_at) VALUES ($1, $2, now() - interval '9 days', now() - interval '8 days')", ana.ID},
+		{"session past 30 days", "INSERT INTO sessions (token_hash, person_id, created_at, expires_at) VALUES ($1, $2, now() - interval '31 days', now() - interval '1 day')", ana.ID},
+		{"session of a deactivated person", "INSERT INTO sessions (token_hash, person_id) VALUES ($1, $2)", bo.ID},
+		{"used link", "INSERT INTO one_time_links (token_hash, purpose, person_id, expires_at, used_at) VALUES ($1, 'login', $2, now() + interval '15 minutes', now())", ana.ID},
+		{"expired link", "INSERT INTO one_time_links (token_hash, purpose, person_id, created_at, expires_at) VALUES ($1, 'login', $2, now() - interval '2 hours', now() - interval '1 hour')", ana.ID},
+		{"expired passkey ceremony", "INSERT INTO passkey_ceremonies (token_hash, person_id, session_data, created_at, expires_at) VALUES ($1, $2, '{}', now() - interval '10 minutes', now() - interval '5 minutes')", ana.ID},
+	} {
+		if _, err := database.Owner.Exec(ctx, expired.statement, newHash(), expired.person); err != nil {
+			t.Fatalf("%s: %v", expired.name, err)
+		}
+	}
+
+	purged, err := worker.PurgeExpiredSignIns(ctx)
+	if err != nil || purged != 6 {
+		t.Fatalf("PurgeExpiredSignIns as app_worker = %d, %v; want 6", purged, err)
+	}
+
+	for name, query := range map[string]string{
+		"session":  "SELECT count(*) FROM sessions",
+		"link":     "SELECT count(*) FROM one_time_links",
+		"ceremony": "SELECT count(*) FROM passkey_ceremonies",
+	} {
+		var left int
+		if err := database.Owner.QueryRow(ctx, query).Scan(&left); err != nil {
+			t.Fatal(err)
+		}
+		var kept bool
+		table := map[string]string{"session": "sessions", "link": "one_time_links", "ceremony": "passkey_ceremonies"}[name]
+		if err := database.Owner.QueryRow(ctx, "SELECT EXISTS (SELECT FROM "+table+" WHERE token_hash = $1)", live[name]).Scan(&kept); err != nil {
+			t.Fatal(err)
+		}
+		if left != 1 || !kept {
+			t.Errorf("%s: %d rows left, live one kept %v; want only the live one", name, left, kept)
+		}
+	}
+
+	if purged, err := worker.PurgeExpiredSignIns(ctx); err != nil || purged != 0 {
+		t.Errorf("a second run = %d, %v; want 0", purged, err)
+	}
+}

@@ -121,6 +121,19 @@ func (q *Queries) GetMe(ctx context.Context) (GetMeRow, error) {
 	return i, err
 }
 
+const purgeExpiredSignIns = `-- name: PurgeExpiredSignIns :one
+SELECT purge_expired_sign_ins() AS purged
+`
+
+// Deletes the sessions, sign-in links and passkey requests that can no longer sign anyone in, and returns how
+// many; app_worker runs it.
+func (q *Queries) PurgeExpiredSignIns(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, purgeExpiredSignIns)
+	var purged int64
+	err := row.Scan(&purged)
+	return purged, err
+}
+
 const signInWithLink = `-- name: SignInWithLink :one
 SELECT consume_login_link($1, $2) AS person_id
 `

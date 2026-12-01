@@ -20,6 +20,7 @@ Self-hosted, open-source performance reviews, 1:1s, goals and feedback, installe
 - API errors as problem details (RFC 9457, `application/problem+json`), including unknown routes, wrong methods, oversized bodies and handler panics, with internal causes logged, never sent. No API response may be cached.
 - Migrations that are safe when several instances start at once (Postgres advisory lock), and that give up rather than queue behind a lock.
 - Separate database roles for migrations, requests and jobs, checked at startup, with time limits on every request; a `people` table; and sqlc-generated queries run one transaction per request.
+- Background jobs with [River](https://riverqueue.com) (open-source edition) in the same process, as their own database role. One job so far: every 15 minutes it deletes sessions, sign-in links and passkey requests that can no longer sign anyone in. At shutdown, running jobs get 10 seconds before they are cancelled.
 - Sign-in backend: first-admin setup with a one-time link that the server logs while there is no organization, sign-in links for recovery from an admin command, sessions in an HttpOnly, SameSite=Strict cookie (30 days at most, 7 days idle), sign-out, and `GET /api/me`. Only token hashes are stored. Requests that change data from another site's page are rejected.
 - Passkeys: signing in with one without typing a user name, a suggestion to create one right after setup or a sign-in link, and a Security page (from the account menu) to add, rename and delete them. They use the browser's own WebAuthn JSON helpers (Chrome and Edge 129, Firefox 119, Safari 18.4); older browsers keep sign-in links. go-webauthn checks every response; each ceremony is stored on the server for 5 minutes and can be finished once. Only a separate database role, `app_auth`, may start the session of a passkey sign-in that the server verified, so injected SQL through the request role cannot sign in as anyone.
 - Setup and sign-in pages, and a signed-in shell with a sidebar, the account menu and light, dark or system themes; every string translatable, and status colours (on track, at risk, behind, recognition, inactive) as named theme tokens.
@@ -37,7 +38,7 @@ flowchart LR
     subgraph app[One Go binary]
         frontend[Embedded frontend]
         api[HTTP API from OpenAPI] --> policy[Policy module, planned] --> queries[Queries, planned]
-        jobs[Job workers, planned] --> queries
+        jobs[Job workers] --> queries
     end
     browser -->|loads| frontend
     queries -->|SQL, row-level security| db[(Postgres)]
@@ -100,9 +101,9 @@ The app never connects as a superuser. [`deploy/postgres/bootstrap.sql`](deploy/
 | `app_owner` | the `migrate` command (`DATABASE_OWNER_URL`), run by the one-off `migrate` service | own the tables and change the schema |
 | `app_api` | the `serve` command (`DATABASE_URL`) | read and write only what each migration grants it, through row-level security; sessions and links only through database functions |
 | `app_auth` | the `serve` command (`DATABASE_AUTH_URL`), for passkey sign-ins only | start the session of a passkey sign-in that the server verified, through three database functions, and read the passkeys' public keys; nothing else |
-| `app_worker` | background jobs (planned) | the same, through its own grants |
+| `app_worker` | the `serve` command (`DATABASE_WORKER_URL`), for background jobs | work River's job queue, and delete expired sign-ins through one database function |
 
-`migrate` refuses to run as any role but `app_owner`. `serve` refuses to start if `DATABASE_URL` does not use `app_api` or `DATABASE_AUTH_URL` does not use `app_auth`, if either role is, or is a member of, a superuser or a role that bypasses row-level security, if it owns tables, or if a migration has not been applied. The app sets its session time limits itself when it connects; a setting in the database URL overrides one, written either as `&statement_timeout=30s` or as `&options=-c%20statement_timeout%3D30s`.
+`migrate` refuses to run as any role but `app_owner`. `serve` refuses to start if `DATABASE_URL` does not use `app_api`, `DATABASE_AUTH_URL` does not use `app_auth` or `DATABASE_WORKER_URL` does not use `app_worker`, if any of them is, or is a member of, a superuser, a role that bypasses row-level security or another of the app's roles, if it owns tables, or if a migration has not been applied. The app sets its session time limits itself when it connects; a setting in the database URL overrides one, written either as `&statement_timeout=30s` or as `&options=-c%20statement_timeout%3D30s`.
 
 ### Using your own Postgres
 
@@ -133,7 +134,7 @@ For example AWS RDS, Cloud SQL or Azure, where there is no superuser. It needs P
    docker run -d --restart unless-stopped --log-driver local -p 127.0.0.1:8080:8080 --env-file app.env performance-reviews:local
    ```
 
-   `migrate.env` holds `DATABASE_OWNER_URL` (as `app_owner`) and `app.env` holds `DATABASE_URL` (as `app_api`) and `DATABASE_AUTH_URL` (as `app_auth`); both hold `APP_URL`. The admin commands use `migrate.env`: `docker run --rm --env-file migrate.env performance-reviews:local admin setup-link`.
+   `migrate.env` holds `DATABASE_OWNER_URL` (as `app_owner`) and `app.env` holds `DATABASE_URL` (as `app_api`), `DATABASE_AUTH_URL` (as `app_auth`) and `DATABASE_WORKER_URL` (as `app_worker`); both hold `APP_URL`. The admin commands use `migrate.env`: `docker run --rm --env-file migrate.env performance-reviews:local admin setup-link`.
 
 Managed Postgres usually requires TLS: RDS rejects unencrypted connections from PostgreSQL 15 on, so `sslmode=disable` from `.env.example` fails there. Use `sslmode=verify-full&sslrootcert=/certs/global-bundle.pem` and mount the provider's CA bundle into the container (`-v ./global-bundle.pem:/certs/global-bundle.pem:ro`); the image's own CA list does not include the RDS certificate authorities.
 
@@ -154,6 +155,10 @@ Passkeys brought the `app_auth` role, which the setup script creates; until it e
 
 With your own Postgres, add `APP_DB_AUTH_PASSWORD` to `bootstrap.env`, run the script again as step 2 of "Using your own Postgres" does (without `CREATE DATABASE`), and add `DATABASE_AUTH_URL` to `app.env`.
 
+### Updating an install from before background jobs
+
+The setup script has always created `app_worker`, so compose needs nothing new: it gives the app `DATABASE_WORKER_URL` from `APP_DB_WORKER_PASSWORD`, and `migrate` creates River's tables. With your own Postgres, add `DATABASE_WORKER_URL` (as `app_worker`) to `app.env`.
+
 ### Upgrading an older compose volume
 
 The setup script only runs on a new volume. If you used compose before the roles existed, recreate the volume once. This deletes the database and all its data. Every compose command, `down` included, needs the passwords, so create `.env` first:
@@ -173,7 +178,7 @@ make web                                  # build the frontend into web/dist
 docker compose up db -d                   # start Postgres only, on 127.0.0.1:55432 (DB_PORT in .env)
 set -a && . ./.env && set +a
 go run ./cmd/performance-reviews migrate  # as app_owner
-go run ./cmd/performance-reviews serve    # as app_api and app_auth; API and frontend on 127.0.0.1:8080
+go run ./cmd/performance-reviews serve    # as app_api, app_auth and app_worker; API and frontend on 127.0.0.1:8080
 ```
 
 For frontend work, run `pnpm dev` in `web/`; Vite proxies `/api` to the Go server on port 8080. Sign-in links point at `APP_URL`, so to sign in through Vite's port, replace `localhost:8080` in the link with `localhost:5173`. A passkey works only on the origin `APP_URL` names, so to try passkeys through Vite, start the server with `APP_URL=http://localhost:5173`.
@@ -215,10 +220,11 @@ internal/api/                    generated handlers and their implementation
 internal/auth/                   tokens, sign-in links and the session cookie
 internal/config/                 settings from environment variables
 internal/database/               connection pools, migrations, role checks and the per-request transaction helper
-internal/database/databasetest/  a throwaway Postgres for tests, set up by the role script
+internal/database/databasetest/  a throwaway Postgres for tests, set up by the role script, one server per test package
 internal/database/db/            generated query code (do not edit)
 internal/database/queries/       SQL queries for sqlc
 internal/httpserver/             routing, sessions, cross-origin checks, frontend serving, security headers, error responses, request logging
+internal/jobs/                   background jobs on River, as app_worker
 internal/passkey/                WebAuthn ceremonies for passkeys, on go-webauthn
 tools/                           separate module for sqlc and actionlint
 web/                             React frontend, embedded into the binary
