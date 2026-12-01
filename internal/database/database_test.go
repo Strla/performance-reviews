@@ -480,6 +480,7 @@ func TestRoles(t *testing.T) {
 		slices.Sort(got)
 
 		want := []string{
+			"begin_oidc_flow() app_auth EXECUTE",
 			"begin_passkey_registration() app_api EXECUTE",
 			"begin_passkey_sign_in() app_auth EXECUTE",
 			"complete_setup() app_api EXECUTE",
@@ -526,7 +527,9 @@ func TestRoles(t *testing.T) {
 			"river_queue app_worker SELECT",
 			"river_queue app_worker UPDATE",
 			"sign_in_with_email_code() app_api EXECUTE",
+			"start_oidc_session() app_auth EXECUTE",
 			"start_passkey_session() app_auth EXECUTE",
+			"take_oidc_flow() app_auth EXECUTE",
 			"take_passkey_registration() app_api EXECUTE",
 			"take_passkey_sign_in() app_auth EXECUTE",
 			"touch_session() app_api EXECUTE",

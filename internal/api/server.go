@@ -15,6 +15,7 @@ import (
 	"github.com/strla/performance-reviews/internal/database"
 	"github.com/strla/performance-reviews/internal/database/db"
 	"github.com/strla/performance-reviews/internal/jobs"
+	"github.com/strla/performance-reviews/internal/oidc"
 	"github.com/strla/performance-reviews/internal/passkey"
 )
 
@@ -31,8 +32,8 @@ type Config struct {
 	Database Pinger
 	// Store runs queries as the app_api role.
 	Store *database.Store
-	// Auth runs the steps of a passkey sign-in as the app_auth role, the only role that may start a session for
-	// a passkey the server has verified.
+	// Auth runs the steps of passkey sign-ins and single sign-ons as the app_auth role, the only role that may
+	// start a session for a sign-in the server has verified.
 	Auth *db.Queries
 	// Passkeys runs the WebAuthn ceremonies; without it, the passkey operations fail.
 	Passkeys *passkey.RelyingParty
@@ -43,6 +44,8 @@ type Config struct {
 	// EmailCodeSecret keys the HMACs of emailed sign-in codes. Without it, or without Jobs, the server offers
 	// no sign-in codes.
 	EmailCodeSecret []byte
+	// SingleSignOn is the identity provider people may sign in with; nil when single sign-on is off.
+	SingleSignOn *oidc.Provider
 	// Logger receives what the operations log.
 	Logger *slog.Logger
 }
@@ -56,6 +59,7 @@ type Server struct {
 	cookies         auth.Cookies
 	jobs            *jobs.Client
 	emailCodeSecret []byte
+	singleSignOn    *oidc.Provider
 	logger          *slog.Logger
 }
 
@@ -71,6 +75,7 @@ func NewServer(config Config) *Server {
 		cookies:         config.Cookies,
 		jobs:            config.Jobs,
 		emailCodeSecret: config.EmailCodeSecret,
+		singleSignOn:    config.SingleSignOn,
 		logger:          config.Logger,
 	}
 }

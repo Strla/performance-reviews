@@ -62,8 +62,24 @@ const PasskeySignInLifetime = 5 * time.Minute
 // passkey sign-in token and the sign-in's challenge. Every sign-in a browser starts shares its token, so a tab
 // that starts one leaves another tab's open, and the challenge a passkey signed tells which one it finishes.
 func PasskeySignInHash(token, challenge string) []byte {
-	// Neither a token nor a challenge, both base64url, can contain the dot.
-	sum := sha256.Sum256([]byte(token + "." + challenge))
+	return flowHash(token, challenge)
+}
+
+// SingleSignOnLifetime is how long a sign-in with the identity provider lasts, and how long the browser keeps
+// its single sign-on token after the last sign-in it started.
+const SingleSignOnLifetime = 10 * time.Minute
+
+// SingleSignOnHash returns what the database stores a sign-in with the identity provider under: the SHA-256
+// hash of the browser's single sign-on token and the sign-in's state. As with passkeys, every sign-in a browser
+// starts shares its token, and the state the provider sends back tells which one it finishes.
+func SingleSignOnHash(token, state string) []byte {
+	return flowHash(token, state)
+}
+
+// flowHash hashes a browser's token with the value that names one of its flows. Neither a token, which is
+// base64url, nor a challenge or state, which are base64url or base32, can contain the dot.
+func flowHash(token, name string) []byte {
+	sum := sha256.Sum256([]byte(token + "." + name))
 	return sum[:]
 }
 
@@ -76,22 +92,26 @@ func validToken(token string) bool {
 // Cookies makes the session cookie, and the cookie that ties a passkey sign-in to a browser, for the address
 // the app is served at.
 type Cookies struct {
-	name          string
-	ceremonyName  string
-	emailCodeName string
-	secure        bool
+	name             string
+	ceremonyName     string
+	emailCodeName    string
+	singleSignOnName string
+	secure           bool
 }
 
 // NewCookies returns the cookie settings for appURL. Over HTTPS the cookies are named "__Host-session",
-// "__Host-passkey" and "__Host-email-code", which browsers accept only with Secure, Path=/ and no Domain, so no
-// other host can set or overwrite them. On http://localhost they are plain "session", "passkey" and
-// "email-code" cookies without Secure, since Safari drops Secure cookies there.
+// "__Host-passkey", "__Host-email-code" and "__Host-sso", which browsers accept only with Secure, Path=/ and no
+// Domain, so no other host can set or overwrite them. On http://localhost they are plain "session", "passkey",
+// "email-code" and "sso" cookies without Secure, since Safari drops Secure cookies there.
 func NewCookies(appURL *url.URL) Cookies {
 	if appURL.Scheme == "https" {
-		return Cookies{name: "__Host-session", ceremonyName: "__Host-passkey", emailCodeName: "__Host-email-code", secure: true}
+		return Cookies{
+			name: "__Host-session", ceremonyName: "__Host-passkey", emailCodeName: "__Host-email-code",
+			singleSignOnName: "__Host-sso", secure: true,
+		}
 	}
 
-	return Cookies{name: "session", ceremonyName: "passkey", emailCodeName: "email-code"}
+	return Cookies{name: "session", ceremonyName: "passkey", emailCodeName: "email-code", singleSignOnName: "sso"}
 }
 
 // Name returns the session cookie's name.
@@ -142,6 +162,27 @@ func (c Cookies) EmailCodeToken(r *http.Request) (string, bool) {
 	return value(r, c.emailCodeName)
 }
 
+// SingleSignOn returns a cookie that holds the browser's single sign-on token for as long as the sign-in it is
+// sent with lasts. It is the app's only SameSite=Lax cookie: the identity provider sends the browser back from
+// its own site, with a navigation that carries Lax cookies and not Strict ones. It grants nothing by itself.
+func (c Cookies) SingleSignOn(token string) *http.Cookie {
+	//nolint:gosec // G124: Lax on purpose, as the comment above says.
+	cookie := c.cookie(c.singleSignOnName, token, int(SingleSignOnLifetime/time.Second))
+	cookie.SameSite = http.SameSiteLaxMode
+	return cookie
+}
+
+// SingleSignOnToken returns the single sign-on token the request carries, if any, and only if NewToken could
+// have made it.
+func (c Cookies) SingleSignOnToken(r *http.Request) (string, bool) {
+	token, ok := value(r, c.singleSignOnName)
+	if !ok || !validToken(token) {
+		return "", false
+	}
+
+	return token, true
+}
+
 func value(r *http.Request, name string) (string, bool) {
 	cookie, err := r.Cookie(name)
 	if err != nil || cookie.Value == "" {
@@ -178,6 +219,7 @@ type (
 	sessionKey       struct{}
 	passkeySignInKey struct{}
 	emailCodeKey     struct{}
+	singleSignOnKey  struct{}
 )
 
 // WithSession returns a context that carries session.
@@ -199,6 +241,17 @@ func WithPasskeySignIn(ctx context.Context, token string) context.Context {
 // PasskeySignInFrom returns the browser's passkey sign-in token in ctx, if any.
 func PasskeySignInFrom(ctx context.Context) (string, bool) {
 	token, ok := ctx.Value(passkeySignInKey{}).(string)
+	return token, ok
+}
+
+// WithSingleSignOn returns a context that carries the token of the request's single sign-on cookie.
+func WithSingleSignOn(ctx context.Context, token string) context.Context {
+	return context.WithValue(ctx, singleSignOnKey{}, token)
+}
+
+// SingleSignOnFrom returns the browser's single sign-on token in ctx, if any.
+func SingleSignOnFrom(ctx context.Context) (string, bool) {
+	token, ok := ctx.Value(singleSignOnKey{}).(string)
 	return token, ok
 }
 

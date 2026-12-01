@@ -26,6 +26,7 @@ import (
 	"github.com/strla/performance-reviews/internal/httpserver"
 	"github.com/strla/performance-reviews/internal/jobs"
 	"github.com/strla/performance-reviews/internal/mail"
+	"github.com/strla/performance-reviews/internal/oidc"
 	"github.com/strla/performance-reviews/web"
 )
 
@@ -166,6 +167,11 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		return err
 	}
 
+	singleSignOn, err := singleSignOnSetup(ctx, cfg, appURL, logger)
+	if err != nil {
+		return err
+	}
+
 	inserter, err := jobs.NewInserter()
 	if err != nil {
 		return err
@@ -189,6 +195,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		Cookies:         auth.NewCookies(appURL),
 		Jobs:            inserter,
 		EmailCodeSecret: codeSecret,
+		SingleSignOn:    singleSignOn,
 		TrustedProxies:  trustedProxies,
 		Frontend:        frontend,
 		Logger:          logger,
@@ -297,6 +304,31 @@ func emailSetup(cfg config.Config, appURL *url.URL, logger *slog.Logger) (jobs.M
 
 	logger.Info("sending email through SMTP", "host", smtp.Host, "port", smtp.Port, "security", smtp.Security, "from", smtp.From)
 	return sender, secret, nil
+}
+
+// singleSignOnSetup returns the identity provider people may sign in with, or nil without OIDC_ISSUER. It reads
+// the provider's discovery document in the background, and only logs when the provider cannot be reached yet:
+// the app starts anyway, and asks again on the first sign-in.
+func singleSignOnSetup(ctx context.Context, cfg config.Config, appURL *url.URL, logger *slog.Logger) (*oidc.Provider, error) {
+	settings, ok, err := cfg.OIDC(appURL)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		logger.Info("single sign-on is not set up (no OIDC_ISSUER)")
+		return nil, nil
+	}
+
+	provider := oidc.New(settings, appURL, nil)
+	logger.Info("single sign-on with an identity provider", "name", settings.Name, "issuer", settings.Issuer,
+		"redirect_uri", appURL.JoinPath(oidc.CallbackPath).String())
+	go func() {
+		if err := provider.Discover(ctx); err != nil {
+			logger.Warn("the identity provider cannot be reached yet; single sign-on tries again when someone signs in", "error", err)
+		}
+	}()
+
+	return provider, nil
 }
 
 // logSetupLink logs a link that sets up the organization and its first admin, while there is none. Anyone

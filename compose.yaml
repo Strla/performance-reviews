@@ -41,6 +41,12 @@ services:
       SMTP_FROM_NAME: ${SMTP_FROM_NAME:-}
       APP_SECRET: ${APP_SECRET:-}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      # Single sign-on: off while OIDC_ISSUER is empty. See .env.example.
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_NAME: ${OIDC_NAME:-}
+      OIDC_GOOGLE_DOMAIN: ${OIDC_GOOGLE_DOMAIN:-}
     # Only this machine can connect: Docker's published ports bypass host firewalls such as ufw, and the
     # app speaks plain HTTP. Put a TLS reverse proxy in front to serve others (see the README).
     ports:

@@ -17,6 +17,7 @@ import (
 	"github.com/strla/performance-reviews/internal/database"
 	"github.com/strla/performance-reviews/internal/database/db"
 	"github.com/strla/performance-reviews/internal/jobs"
+	"github.com/strla/performance-reviews/internal/oidc"
 	"github.com/strla/performance-reviews/internal/passkey"
 )
 
@@ -38,7 +39,7 @@ type Config struct {
 	Database api.Pinger
 	// Store runs the API's queries.
 	Store *database.Store
-	// Auth runs the steps of a passkey sign-in as the app_auth role.
+	// Auth runs the steps of passkey sign-ins and single sign-ons as the app_auth role.
 	Auth *db.Queries
 	// Cookies makes the session cookie for the address the app is served at.
 	Cookies auth.Cookies
@@ -46,6 +47,8 @@ type Config struct {
 	Jobs *jobs.Client
 	// EmailCodeSecret keys the HMACs of emailed sign-in codes; nil when the server sends no email.
 	EmailCodeSecret []byte
+	// SingleSignOn is the identity provider people may sign in with; nil when single sign-on is off.
+	SingleSignOn *oidc.Provider
 	// TrustedProxies are the reverse proxies whose X-Forwarded-For tells a request's client address.
 	TrustedProxies []netip.Prefix
 	// Frontend is the built frontend.
@@ -80,6 +83,7 @@ func New(config Config) (http.Handler, error) {
 		Cookies:         config.Cookies,
 		Jobs:            config.Jobs,
 		EmailCodeSecret: config.EmailCodeSecret,
+		SingleSignOn:    config.SingleSignOn,
 		Logger:          logger,
 	})
 	strictHandler := api.NewStrictHandlerWithOptions(server, nil, api.StrictHTTPServerOptions{

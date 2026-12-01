@@ -47,7 +47,12 @@ func (s *Server) emailCodesOn() bool {
 
 // GetSignInMethods says which ways to sign in this server offers besides passkeys and links.
 func (s *Server) GetSignInMethods(_ context.Context, _ GetSignInMethodsRequestObject) (GetSignInMethodsResponseObject, error) {
-	return GetSignInMethods200JSONResponse{EmailCode: s.emailCodesOn()}, nil
+	methods := GetSignInMethods200JSONResponse{EmailCode: s.emailCodesOn()}
+	if s.singleSignOn != nil {
+		methods.SingleSignOn = &SingleSignOn{Name: s.singleSignOn.Name()}
+	}
+
+	return methods, nil
 }
 
 // RequestEmailCode starts a sign-in with a code for an address, and adds the job that emails the code in the

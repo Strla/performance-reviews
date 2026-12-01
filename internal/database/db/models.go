@@ -21,6 +21,22 @@ type EmailCode struct {
 	UsedAt    *time.Time
 }
 
+type OidcFlow struct {
+	FlowHash  []byte
+	Data      []byte
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
+type OidcIdentity struct {
+	Issuer     string
+	Subject    string
+	PersonID   uuid.UUID
+	Email      string
+	CreatedAt  time.Time
+	LastUsedAt time.Time
+}
+
 type OneTimeLink struct {
 	TokenHash []byte
 	Purpose   string

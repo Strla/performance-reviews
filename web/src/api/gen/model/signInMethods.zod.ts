@@ -10,6 +10,18 @@ export const SignInMethods = zod.object({
   emailCode: zod
     .boolean()
     .describe("Whether codes by email work on this server."),
+  singleSignOn: zod
+    .object({
+      name: zod
+        .string()
+        .describe(
+          'What the sign-in button calls the provider, as in "Sign in with Google".',
+        ),
+    })
+    .optional()
+    .describe(
+      "The identity provider people can sign in with; absent when single sign-on is off.",
+    ),
 });
 
 export type SignInMethods = zod.input<typeof SignInMethods>;
