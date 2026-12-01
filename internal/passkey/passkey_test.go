@@ -211,6 +211,38 @@ func TestOptions(t *testing.T) {
 	if request["rpId"] != "localhost" || request["userVerification"] != "required" || request["allowCredentials"] != nil {
 		t.Errorf("sign-in options %v, want rpId localhost, user verification required and no allowCredentials", request)
 	}
+	if challenge, err := base64.RawURLEncoding.DecodeString(signIn.Challenge); err != nil || len(challenge) != 32 || request["challenge"] != signIn.Challenge {
+		t.Errorf("sign-in Challenge = %q, want the options' challenge %v, 32 bytes in base64url", signIn.Challenge, request["challenge"])
+	}
+}
+
+func TestSignInChallenge(t *testing.T) {
+	rp := newRelyingParty(t)
+	b := newBrowser(NewUserHandle(), virtualwebauthn.KeyTypeEC2)
+
+	first, err := rp.StartSignIn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := rp.StartSignIn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Challenge == second.Challenge {
+		t.Fatalf("two sign-ins share the challenge %q", first.Challenge)
+	}
+
+	for _, ceremony := range []Ceremony{second, first} {
+		if got, err := SignInChallenge(b.get(t, ceremony.PublicKey)); err != nil || got != ceremony.Challenge {
+			t.Errorf("SignInChallenge = %q, %v; want the challenge of the sign-in answered, %q", got, err, ceremony.Challenge)
+		}
+	}
+
+	for _, response := range []string{"", "not JSON", `{}`, `{"id": "x"}`} {
+		if _, err := SignInChallenge([]byte(response)); !errors.Is(err, ErrUnreadable) {
+			t.Errorf("SignInChallenge(%q): err = %v, want ErrUnreadable", response, err)
+		}
+	}
 }
 
 func jsonEqual(a, b any) bool {

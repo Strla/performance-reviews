@@ -36,7 +36,7 @@ const (
 var errPasskeysOff = errors.New("passkeys are not set up: the server has no relying party or no app_auth queries")
 
 // StartPasskeySignIn starts a sign-in with any of the person's passkeys, and ties it to this browser with a
-// cookie.
+// cookie. The browser keeps one token for all its sign-ins, so each of its tabs can have one open.
 func (s *Server) StartPasskeySignIn(ctx context.Context, _ StartPasskeySignInRequestObject) (StartPasskeySignInResponseObject, error) {
 	if s.passkeys == nil || s.auth == nil {
 		return nil, errPasskeysOff
@@ -47,8 +47,14 @@ func (s *Server) StartPasskeySignIn(ctx context.Context, _ StartPasskeySignInReq
 		return nil, err
 	}
 
-	token, hash := auth.NewToken()
-	_, err = s.auth.BeginPasskeySignIn(ctx, db.BeginPasskeySignInParams{CeremonyHash: hash, SessionData: ceremony.State})
+	token, ok := auth.PasskeySignInFrom(ctx)
+	if !ok {
+		token, _ = auth.NewToken()
+	}
+	_, err = s.auth.BeginPasskeySignIn(ctx, db.BeginPasskeySignInParams{
+		CeremonyHash: auth.PasskeySignInHash(token, ceremony.Challenge),
+		SessionData:  ceremony.State,
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		s.logger.WarnContext(ctx, "too many passkey sign-ins are open; refusing new ones until some expire")
 		return StartPasskeySignIn503ApplicationProblemPlusJSONResponse{
@@ -66,8 +72,8 @@ func (s *Server) StartPasskeySignIn(ctx context.Context, _ StartPasskeySignInReq
 	}, nil
 }
 
-// SignInWithPasskey finishes the passkey sign-in this browser started and starts a session. The sign-in is used
-// up whatever the outcome, so a response can never be tried twice.
+// SignInWithPasskey finishes the passkey sign-in this browser started with the challenge the passkey signed,
+// and starts a session. The sign-in is used up whatever the outcome, so a response can never be tried twice.
 func (s *Server) SignInWithPasskey(ctx context.Context, request SignInWithPasskeyRequestObject) (SignInWithPasskeyResponseObject, error) {
 	if s.passkeys == nil || s.auth == nil {
 		return nil, errPasskeysOff
@@ -76,12 +82,18 @@ func (s *Server) SignInWithPasskey(ctx context.Context, request SignInWithPasske
 		return SignInWithPasskey400ApplicationProblemPlusJSONResponse{BadRequestApplicationProblemPlusJSONResponse(problem(http.StatusBadRequest, unreadableDetail))}, nil
 	}
 
-	signInHash, ok := auth.PasskeySignInFrom(ctx)
+	token, ok := auth.PasskeySignInFrom(ctx)
 	if !ok {
 		return SignInWithPasskey403ApplicationProblemPlusJSONResponse(problem(http.StatusForbidden, signInExpiredDetail)), nil
 	}
 
-	state, err := s.auth.TakePasskeySignIn(ctx, signInHash)
+	challenge, err := passkey.SignInChallenge(*request.Body)
+	if err != nil {
+		s.logger.InfoContext(ctx, "unreadable passkey sign-in", "error", err)
+		return SignInWithPasskey400ApplicationProblemPlusJSONResponse{BadRequestApplicationProblemPlusJSONResponse(problem(http.StatusBadRequest, unreadableDetail))}, nil
+	}
+
+	state, err := s.auth.TakePasskeySignIn(ctx, auth.PasskeySignInHash(token, challenge))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SignInWithPasskey403ApplicationProblemPlusJSONResponse(problem(http.StatusForbidden, signInExpiredDetail)), nil
 	}

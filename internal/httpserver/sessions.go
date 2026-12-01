@@ -26,7 +26,7 @@ func sessions(store *database.Store, cookies auth.Cookies, logger *slog.Logger) 
 			_, needsSession := ctx.Value(api.SessionScopes).([]string)
 
 			if token, ok := cookies.PasskeySignInToken(r); ok {
-				ctx = auth.WithPasskeySignIn(ctx, auth.HashToken(token))
+				ctx = auth.WithPasskeySignIn(ctx, token)
 				r = r.WithContext(ctx)
 			}
 			if token, ok := cookies.EmailCodeToken(r); ok {

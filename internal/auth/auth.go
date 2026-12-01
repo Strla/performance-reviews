@@ -54,8 +54,24 @@ func link(appURL *url.URL, page, token string) string {
 	return u.String()
 }
 
-// PasskeySignInLifetime is how long the cookie of a passkey sign-in lasts, as long as the sign-in itself.
+// PasskeySignInLifetime is how long a passkey sign-in lasts, and how long the browser keeps its passkey sign-in
+// token after the last sign-in it started.
 const PasskeySignInLifetime = 5 * time.Minute
+
+// PasskeySignInHash returns what the database stores a passkey sign-in under: the SHA-256 hash of the browser's
+// passkey sign-in token and the sign-in's challenge. Every sign-in a browser starts shares its token, so a tab
+// that starts one leaves another tab's open, and the challenge a passkey signed tells which one it finishes.
+func PasskeySignInHash(token, challenge string) []byte {
+	// Neither a token nor a challenge, both base64url, can contain the dot.
+	sum := sha256.Sum256([]byte(token + "." + challenge))
+	return sum[:]
+}
+
+// validToken reports whether token looks like one that NewToken makes.
+func validToken(token string) bool {
+	b, err := base64.RawURLEncoding.DecodeString(token)
+	return err == nil && len(b) == 32
+}
 
 // Cookies makes the session cookie, and the cookie that ties a passkey sign-in to a browser, for the address
 // the app is served at.
@@ -98,15 +114,21 @@ func (c Cookies) Token(r *http.Request) (string, bool) {
 	return value(r, c.name)
 }
 
-// PasskeySignIn returns a cookie that holds the token of a passkey sign-in for as long as the sign-in lasts, so
-// it can be finished only in the browser that started it.
+// PasskeySignIn returns a cookie that holds the browser's passkey sign-in token for as long as the sign-in it
+// is sent with lasts, so the browser's sign-ins can be finished only in that browser.
 func (c Cookies) PasskeySignIn(token string) *http.Cookie {
 	return c.cookie(c.ceremonyName, token, int(PasskeySignInLifetime/time.Second))
 }
 
-// PasskeySignInToken returns the passkey sign-in token the request carries, if any.
+// PasskeySignInToken returns the passkey sign-in token the request carries, if any, and only if NewToken could
+// have made it: a value someone else chose never becomes a browser's token.
 func (c Cookies) PasskeySignInToken(r *http.Request) (string, bool) {
-	return value(r, c.ceremonyName)
+	token, ok := value(r, c.ceremonyName)
+	if !ok || !validToken(token) {
+		return "", false
+	}
+
+	return token, true
 }
 
 // EmailCode returns a cookie that holds the token of a sign-in with an emailed code for as long as the code
@@ -169,15 +191,15 @@ func SessionFrom(ctx context.Context) (Session, bool) {
 	return session, ok
 }
 
-// WithPasskeySignIn returns a context that carries the token hash of the request's passkey sign-in cookie.
-func WithPasskeySignIn(ctx context.Context, tokenHash []byte) context.Context {
-	return context.WithValue(ctx, passkeySignInKey{}, tokenHash)
+// WithPasskeySignIn returns a context that carries the token of the request's passkey sign-in cookie.
+func WithPasskeySignIn(ctx context.Context, token string) context.Context {
+	return context.WithValue(ctx, passkeySignInKey{}, token)
 }
 
-// PasskeySignInFrom returns the token hash of the passkey sign-in in ctx, if any.
-func PasskeySignInFrom(ctx context.Context) ([]byte, bool) {
-	tokenHash, ok := ctx.Value(passkeySignInKey{}).([]byte)
-	return tokenHash, ok
+// PasskeySignInFrom returns the browser's passkey sign-in token in ctx, if any.
+func PasskeySignInFrom(ctx context.Context) (string, bool) {
+	token, ok := ctx.Value(passkeySignInKey{}).(string)
+	return token, ok
 }
 
 // WithEmailCode returns a context that carries the token hash of the request's email-code cookie.

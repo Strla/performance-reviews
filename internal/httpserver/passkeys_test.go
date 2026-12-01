@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"uuid"
@@ -221,6 +222,34 @@ func TestPasskeys(t *testing.T) {
 		t.Errorf("Ana's passkeys %s, want one, used", got.body)
 	}
 
+	// Two tabs of one browser sign in at the same time, as both do when a sign-out in one sends both to the
+	// sign-in page: each tab's sign-in works, and the browser keeps one key for them.
+	tabs := newBrowser(t, server.URL)
+	firstTab := tabs.do(http.MethodPost, "/api/auth/passkey/options", nil, nil)
+	wantStatus(t, "start the first tab's sign-in", firstTab, http.StatusOK)
+	key := tabs.cookie("passkey")
+	secondTab := tabs.do(http.MethodPost, "/api/auth/passkey/options", nil, nil)
+	wantStatus(t, "start the second tab's sign-in", secondTab, http.StatusOK)
+	if got := tabs.cookie("passkey"); got != key {
+		t.Errorf("the second sign-in replaced the browser's key %q with %q", key, got)
+	}
+	if cookie := secondTab.header.Get("Set-Cookie"); !strings.Contains(cookie, "Max-Age=300") {
+		t.Errorf("the second sign-in's Set-Cookie = %q, want the key's 5 minutes renewed", cookie)
+	}
+	firstTabResponse, secondTabResponse := laptop.get(t, firstTab.body), laptop.get(t, secondTab.body)
+
+	wantProblem(t, "finish in a browser with a key of its own", bo.do(http.MethodPost, "/api/auth/passkey", firstTabResponse, nil), http.StatusForbidden, "another browser")
+	wantStatus(t, "sign in in the first tab", tabs.do(http.MethodPost, "/api/auth/passkey", firstTabResponse, nil), http.StatusNoContent)
+	wantStatus(t, "sign in in the second tab", tabs.do(http.MethodPost, "/api/auth/passkey", secondTabResponse, nil), http.StatusNoContent)
+	wantProblem(t, "the first tab's sign-in again", tabs.do(http.MethodPost, "/api/auth/passkey", firstTabResponse, nil), http.StatusForbidden, "expired")
+
+	// A passkey cookie the server did not make is not kept as the browser's key.
+	got = stranger.do(http.MethodPost, "/api/auth/passkey/options", nil, map[string]string{"Cookie": "passkey=chosen-by-someone-else"})
+	wantStatus(t, "start a sign-in with a made-up key", got, http.StatusOK)
+	if cookie := got.header.Get("Set-Cookie"); strings.Contains(cookie, "chosen-by-someone-else") || !regexp.MustCompile(`^passkey=[A-Za-z0-9_-]{43};`).MatchString(cookie) {
+		t.Errorf("Set-Cookie = %q, want a new key", cookie)
+	}
+
 	// A signature counter that goes backwards still signs in, and is logged once, not at every later sign-in.
 	for _, counter := range []uint32{10, 5, 20} {
 		laptop.credential.Counter = counter
@@ -239,7 +268,7 @@ func TestPasskeys(t *testing.T) {
 	elsewhere := newAuthenticator()
 	elsewhere.device.Options.UserHandle = []byte("a person on another install")
 	wantProblem(t, "a passkey this app does not know", signIn(stranger, elsewhere), http.StatusForbidden, "cannot sign in here")
-	wantProblem(t, "a response that is not WebAuthn", stranger.do(http.MethodPost, "/api/auth/passkey", map[string]string{"id": "x"}, nil), http.StatusForbidden, "another browser")
+	wantProblem(t, "a response that is not WebAuthn", stranger.do(http.MethodPost, "/api/auth/passkey", map[string]string{"id": "x"}, nil), http.StatusBadRequest, "cannot be read")
 
 	// The most passkeys a person may have.
 	_, err = postgres.Owner.Exec(ctx, `

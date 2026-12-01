@@ -38,23 +38,83 @@ func TestLinks(t *testing.T) {
 	}
 }
 
+func TestPasskeySignInHash(t *testing.T) {
+	token, _ := NewToken()
+	other, _ := NewToken()
+
+	hash := PasskeySignInHash(token, "challenge")
+	if len(hash) != 32 || !bytes.Equal(hash, PasskeySignInHash(token, "challenge")) {
+		t.Errorf("hash = %x, want the same 32 bytes every time", hash)
+	}
+	if bytes.Equal(hash, PasskeySignInHash(other, "challenge")) {
+		t.Error("two browsers' sign-ins with one challenge share a hash")
+	}
+	if bytes.Equal(hash, PasskeySignInHash(token, "another challenge")) {
+		t.Error("one browser's two sign-ins share a hash")
+	}
+	if bytes.Equal(hash, HashToken(token)) {
+		t.Error("the sign-in's hash is the token's alone")
+	}
+}
+
+func TestPasskeySignInToken(t *testing.T) {
+	appURL, err := url.Parse("http://localhost:8080")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookies := NewCookies(appURL)
+	token, _ := NewToken()
+
+	tests := []struct {
+		cookie string
+		want   string
+	}{
+		{cookie: "passkey=" + token, want: token},
+		{cookie: ""},
+		{cookie: "passkey="},
+		{cookie: "passkey=chosen-by-someone-else"},
+		{cookie: "passkey=" + token[:42]},
+		{cookie: "passkey=" + token + "A"},
+		{cookie: "passkey=" + strings.Repeat("+", 43)},
+		{cookie: "session=" + token},
+	}
+
+	for _, test := range tests {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://localhost:8080/api/auth/passkey", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if test.cookie != "" {
+			request.Header.Set("Cookie", test.cookie)
+		}
+
+		got, ok := cookies.PasskeySignInToken(request)
+		if got != test.want || ok != (test.want != "") {
+			t.Errorf("PasskeySignInToken with %q = %q, %v; want %q", test.cookie, got, ok, test.want)
+		}
+	}
+}
+
 func TestCookies(t *testing.T) {
 	tests := []struct {
 		appURL        string
 		wantSession   string
 		wantRemoval   string
+		wantWebAuthn  string
 		wantEmailCode string
 	}{
 		{
 			appURL:        "https://reviews.example.com",
 			wantSession:   "__Host-session=abc; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict",
 			wantRemoval:   "__Host-session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict",
+			wantWebAuthn:  "__Host-passkey=abc; Path=/; Max-Age=300; HttpOnly; Secure; SameSite=Strict",
 			wantEmailCode: "__Host-email-code=abc; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Strict",
 		},
 		{
 			appURL:        "http://localhost:8080",
 			wantSession:   "session=abc; Path=/; Max-Age=2592000; HttpOnly; SameSite=Strict",
 			wantRemoval:   "session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict",
+			wantWebAuthn:  "passkey=abc; Path=/; Max-Age=300; HttpOnly; SameSite=Strict",
 			wantEmailCode: "email-code=abc; Path=/; Max-Age=600; HttpOnly; SameSite=Strict",
 		},
 	}
@@ -72,6 +132,9 @@ func TestCookies(t *testing.T) {
 			}
 			if got := cookies.Removal().String(); got != test.wantRemoval {
 				t.Errorf("removal = %q, want %q", got, test.wantRemoval)
+			}
+			if got := cookies.PasskeySignIn("abc").String(); got != test.wantWebAuthn {
+				t.Errorf("passkey cookie = %q, want %q", got, test.wantWebAuthn)
 			}
 			emailCode := cookies.EmailCode("abc")
 			if got := emailCode.String(); got != test.wantEmailCode {
