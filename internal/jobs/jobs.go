@@ -46,8 +46,9 @@ const (
 // Client works the app's jobs.
 type Client = river.Client[pgx.Tx]
 
-// PurgeExpiredSignInsArgs is the job that deletes the sessions, sign-in links and passkey requests that can no
-// longer sign anyone in.
+// PurgeExpiredSignInsArgs is the job that deletes what can no longer sign anyone in: ended sessions, used or
+// expired sign-in links, passkey requests, email codes and single sign-ons, and rate-limit counts whose window
+// has ended.
 type PurgeExpiredSignInsArgs struct{}
 
 // Kind names the job in River's tables.
@@ -56,7 +57,8 @@ func (PurgeExpiredSignInsArgs) Kind() string { return "purge_expired_sign_ins" }
 // InsertOpts puts the job on the maintenance queue, at most once per interval: a newly elected leader inserts it
 // at once, and the app's instances elect one whenever they start.
 func (PurgeExpiredSignInsArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: maintenanceQueue, UniqueOpts: river.UniqueOpts{ByPeriod: purgeInterval}}
+	// A failed run is tried again twice; the next periodic run comes within 15 minutes anyway.
+	return river.InsertOpts{Queue: maintenanceQueue, MaxAttempts: 3, UniqueOpts: river.UniqueOpts{ByPeriod: purgeInterval}}
 }
 
 type purgeWorker struct {

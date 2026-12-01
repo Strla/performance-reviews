@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -48,8 +49,8 @@ func (r Resolver) Of(req *http.Request) netip.Addr {
 	for _, header := range req.Header.Values("X-Forwarded-For") {
 		hops = append(hops, strings.Split(header, ",")...)
 	}
-	for i := len(hops) - 1; i >= 0; i-- {
-		hop, err := parseHop(strings.TrimSpace(hops[i]))
+	for _, hop := range slices.Backward(hops) {
+		hop, err := parseHop(strings.TrimSpace(hop))
 		if err != nil {
 			// Something before this proxy wrote nonsense; what is left of the list cannot be trusted.
 			return addr

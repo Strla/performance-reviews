@@ -11,6 +11,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -64,8 +65,8 @@ func OpenRequestPool(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	return open(ctx, url, requestSettings)
 }
 
-// OpenAuthPool connects as the app_auth role that starts the session of a verified passkey sign-in. Its
-// steps are short single statements, so it gets the request pool's limits.
+// OpenAuthPool connects as the app_auth role that starts the sessions of verified passkey sign-ins and single
+// sign-ons. Its steps are short single statements, so it gets the request pool's limits.
 func OpenAuthPool(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	return open(ctx, url, authSettings)
 }
@@ -86,21 +87,13 @@ func OpenOwnerPool(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	return open(ctx, url, ownerSettings)
 }
 
+// connectTimeout limits each attempt to connect to the database.
+const connectTimeout = 5 * time.Second
+
 func open(ctx context.Context, url string, settings map[string]string) (*pgxpool.Pool, error) {
-	if url == "" {
-		return nil, errors.New("no database URL given")
-	}
-
-	config, err := pgxpool.ParseConfig(url)
+	config, err := poolConfig(url, settings)
 	if err != nil {
-		return nil, fmt.Errorf("parse database URL: %w", err)
-	}
-
-	inOptions := optionSettings(config.ConnConfig.RuntimeParams["options"])
-	for name, value := range settings {
-		if _, set := config.ConnConfig.RuntimeParams[name]; !set && !inOptions[name] {
-			config.ConnConfig.RuntimeParams[name] = value
-		}
+		return nil, err
 	}
 
 	pool, err := pgxpool.NewWithConfig(ctx, config)
@@ -114,6 +107,34 @@ func open(ctx context.Context, url string, settings map[string]string) (*pgxpool
 	}
 
 	return pool, nil
+}
+
+// poolConfig reads url and adds the app's defaults: the session settings, and a connect timeout, unless the URL
+// sets them.
+func poolConfig(url string, settings map[string]string) (*pgxpool.Config, error) {
+	if url == "" {
+		return nil, errors.New("no database URL given")
+	}
+
+	config, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("parse database URL: %w", err)
+	}
+
+	if config.ConnConfig.ConnectTimeout == 0 {
+		// Without one, a database that drops packets holds a connection attempt, and every request waiting for a
+		// connection from the pool, until the operating system gives up on TCP. connect_timeout in the URL wins.
+		config.ConnConfig.ConnectTimeout = connectTimeout
+	}
+
+	inOptions := optionSettings(config.ConnConfig.RuntimeParams["options"])
+	for name, value := range settings {
+		if _, set := config.ConnConfig.RuntimeParams[name]; !set && !inOptions[name] {
+			config.ConnConfig.RuntimeParams[name] = value
+		}
+	}
+
+	return config, nil
 }
 
 // optionSettings returns the names of the settings in a connection's options parameter, which a URL can set

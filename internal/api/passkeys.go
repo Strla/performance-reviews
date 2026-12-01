@@ -132,8 +132,9 @@ func (s *Server) SignInWithPasskey(ctx context.Context, request SignInWithPasske
 
 	var known passkey.Stored
 	credential, err := s.passkeys.FinishSignIn(state, *request.Body, func(id []byte) (passkey.Stored, error) {
-		known, err = s.findPasskey(ctx, id)
-		return known, err
+		found, findErr := s.findPasskey(ctx, id)
+		known = found
+		return found, findErr
 	})
 	switch {
 	case errors.Is(err, passkey.ErrUnreadable):
@@ -192,19 +193,17 @@ func (s *Server) findPasskey(ctx context.Context, id []byte) (passkey.Stored, er
 	}
 
 	return passkey.Stored{
-		Credential: passkey.Credential{
-			ID:                row.CredentialID,
-			PublicKey:         row.PublicKey,
-			AAGUID:            row.Aaguid,
-			SignCount:         uint32(row.SignCount), //nolint:gosec // G115: a CHECK keeps sign_count within uint32.
-			CloneWarning:      row.CloneWarning,
-			Flags:             byte(row.Flags), //nolint:gosec // G115: a CHECK keeps flags within a byte.
-			Transports:        row.Transports,
-			Attachment:        row.Attachment,
-			AttestationType:   row.AttestationType,
-			AttestationFormat: row.AttestationFormat,
-		},
-		UserHandle: row.UserHandle,
+		ID:                row.CredentialID,
+		PublicKey:         row.PublicKey,
+		AAGUID:            row.Aaguid,
+		SignCount:         uint32(row.SignCount), //nolint:gosec // G115: a CHECK keeps sign_count within uint32.
+		CloneWarning:      row.CloneWarning,
+		Flags:             byte(row.Flags), //nolint:gosec // G115: a CHECK keeps flags within a byte.
+		Transports:        row.Transports,
+		Attachment:        row.Attachment,
+		AttestationType:   row.AttestationType,
+		AttestationFormat: row.AttestationFormat,
+		UserHandle:        row.UserHandle,
 	}, nil
 }
 

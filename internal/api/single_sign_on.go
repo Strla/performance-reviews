@@ -93,7 +93,7 @@ func (s *Server) StartSingleSignOn(ctx context.Context, request StartSingleSignO
 	}
 
 	flow, err := s.singleSignOn.Start(ctx)
-	if errors.Is(err, oidc.ErrUnavailable) {
+	if errors.Is(err, oidc.ErrUnavailable) || errors.Is(err, oidc.ErrMisconfigured) {
 		s.logger.WarnContext(ctx, "the identity provider cannot be reached", "error", err)
 		return StartSingleSignOn503ApplicationProblemPlusJSONResponse{SingleSignOnUnavailableApplicationProblemPlusJSONResponse{
 			Body:    problem(http.StatusServiceUnavailable, providerDownDetail),
@@ -183,7 +183,7 @@ func (s *Server) FinishSingleSignOn(ctx context.Context, request FinishSingleSig
 
 	account, err := s.singleSignOn.Finish(ctx, value(request.Params.Code), flow.Verifier, flow.Nonce)
 	switch {
-	case errors.Is(err, oidc.ErrUnavailable):
+	case errors.Is(err, oidc.ErrUnavailable), errors.Is(err, oidc.ErrMisconfigured):
 		s.logger.WarnContext(ctx, "the identity provider cannot be reached", "error", err)
 		return toSignIn(ssoUnavailable, back), nil
 	case errors.Is(err, oidc.ErrOutsideOrganization):

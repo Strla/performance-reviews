@@ -23,7 +23,8 @@ type Config struct {
 	AppURL string
 	// DatabaseURL connects as the app_api role, which serves requests.
 	DatabaseURL string
-	// DatabaseAuthURL connects as the app_auth role, which starts the session of a verified passkey sign-in.
+	// DatabaseAuthURL connects as the app_auth role, which starts the sessions of verified passkey sign-ins and
+	// single sign-ons.
 	DatabaseAuthURL string
 	// DatabaseWorkerURL connects as the app_worker role, which runs background jobs.
 	DatabaseWorkerURL string
@@ -353,4 +354,39 @@ func getenv(key, fallback string) string {
 	}
 
 	return fallback
+}
+
+// exampleAppSecret is the APP_SECRET in .env.example, which anyone can read in the repository.
+//
+//nolint:gosec // G101: the public example, kept to be refused.
+const exampleAppSecret = "0d5c4b8e9f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4"
+
+// RefuseExampleSettings stops an install that people reach at an address other than localhost from running with
+// the development values that .env.example gives: its APP_SECRET, whose HMACs then protect nothing; its database
+// passwords; and Mailpit, which catches email instead of delivering it.
+func RefuseExampleSettings(appURL *url.URL, c Config) error {
+	if isLocalhost(appURL.Hostname()) {
+		return nil
+	}
+
+	if c.AppSecret == exampleAppSecret {
+		return errors.New("APP_SECRET is the example from .env.example, which anyone can read; generate your own with: openssl rand -hex 32")
+	}
+	for _, setting := range []struct{ name, url string }{
+		{"DATABASE_URL", c.DatabaseURL}, {"DATABASE_AUTH_URL", c.DatabaseAuthURL}, {"DATABASE_WORKER_URL", c.DatabaseWorkerURL},
+		{"DATABASE_OWNER_URL", c.DatabaseOwnerURL},
+	} {
+		parsed, err := url.Parse(setting.url)
+		if err != nil || parsed.User == nil {
+			continue
+		}
+		if password, ok := parsed.User.Password(); ok && strings.HasPrefix(password, "dev-") && strings.HasSuffix(password, "-password") {
+			return fmt.Errorf("%s uses a password from .env.example; set your own database passwords (openssl rand -hex 24) before serving people", setting.name)
+		}
+	}
+	if strings.EqualFold(c.SMTPHost, "mailpit") {
+		return errors.New("SMTP_HOST is mailpit, which keeps email instead of delivering it; set your mail server, or remove SMTP_HOST")
+	}
+
+	return nil
 }

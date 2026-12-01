@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -34,22 +35,30 @@ const usage = `Usage: performance-reviews <command>
 
 Commands:
   serve                     serve the app at APP_URL as the app_api role (DATABASE_URL), start the
-                            sessions of passkey sign-ins as the app_auth role (DATABASE_AUTH_URL), and
-                            run background jobs as the app_worker role (DATABASE_WORKER_URL);
-                            migrations must have run. While there is no organization, it logs a link
-                            that sets one up. With SMTP_HOST set (and APP_SECRET), it emails sign-in
-                            codes; TRUSTED_PROXIES names the reverse proxies in front of it.
+                            sessions of passkey sign-ins and single sign-ons as the app_auth role
+                            (DATABASE_AUTH_URL), and run background jobs as the app_worker role
+                            (DATABASE_WORKER_URL); migrations must have run. While there is no
+                            organization, it logs a link that sets one up. With SMTP_HOST set (and
+                            APP_SECRET), it emails sign-in codes; with OIDC_ISSUER set, it offers single
+                            sign-on; TRUSTED_PROXIES names the reverse proxies in front of it.
   migrate                   run database migrations as the app_owner role (DATABASE_OWNER_URL) and exit
   admin setup-link          print a link that sets up the organization and its first admin
   admin login-link <email>  print a link that signs a person in and signs them out everywhere else,
                             for someone who lost access
   healthcheck               exit 0 when the running server reports healthy
 
-The admin commands run as the app_owner role (DATABASE_OWNER_URL) and need APP_URL.
+The admin commands run as the app_owner role (DATABASE_OWNER_URL) and need APP_URL. LOG_LEVEL is debug,
+info (the default), warn or error.
 `
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(logOutput(os.Args[1:]), nil))
+	var level slog.Level
+	levelErr := level.UnmarshalText([]byte(cmp.Or(os.Getenv("LOG_LEVEL"), "info")))
+	logger := slog.New(slog.NewJSONHandler(logOutput(os.Args[1:]), &slog.HandlerOptions{Level: level}))
+	if levelErr != nil {
+		logger.Error("LOG_LEVEL must be debug, info, warn or error", "error", levelErr)
+		os.Exit(2)
+	}
 
 	if err := run(os.Args[1:], logger); err != nil {
 		logger.Error("command failed", "error", err)
@@ -169,6 +178,10 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 
 	singleSignOn, err := singleSignOnSetup(ctx, cfg, appURL, logger)
 	if err != nil {
+		return err
+	}
+
+	if err := config.RefuseExampleSettings(appURL, cfg); err != nil {
 		return err
 	}
 
@@ -323,7 +336,11 @@ func singleSignOnSetup(ctx context.Context, cfg config.Config, appURL *url.URL, 
 	logger.Info("single sign-on with an identity provider", "name", settings.Name, "issuer", settings.Issuer,
 		"redirect_uri", appURL.JoinPath(oidc.CallbackPath).String())
 	go func() {
-		if err := provider.Discover(ctx); err != nil {
+		err := provider.Discover(ctx)
+		switch {
+		case errors.Is(err, oidc.ErrMisconfigured):
+			logger.Error("single sign-on cannot work until OIDC_ISSUER is fixed", "error", err)
+		case err != nil:
 			logger.Warn("the identity provider cannot be reached yet; single sign-on tries again when someone signs in", "error", err)
 		}
 	}()
@@ -357,6 +374,13 @@ func logSetupLink(ctx context.Context, store *database.Store, appURL *url.URL, l
 }
 
 func migrate(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
+	// compose gives migrate APP_URL too; without one, as with your own Postgres, the check waits for serve.
+	if appURL, err := config.ParseAppURL(cfg.AppURL); err == nil {
+		if err := config.RefuseExampleSettings(appURL, cfg); err != nil {
+			return err
+		}
+	}
+
 	pool, err := openOwnerPool(ctx, cfg)
 	if err != nil {
 		return err

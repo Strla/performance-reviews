@@ -19,7 +19,7 @@ Self-hosted, open-source performance reviews, 1:1s, goals and feedback, installe
 - A TypeScript client generated from the same contract: TanStack Query hooks, and Zod schemas that check every successful JSON response (the page checks error bodies with the same schemas).
 - API errors as problem details (RFC 9457, `application/problem+json`), including unknown routes, wrong methods, oversized bodies and handler panics, with internal causes logged, never sent. No API response may be cached.
 - Migrations that are safe when several instances start at once (Postgres advisory lock), and that give up rather than queue behind a lock.
-- Separate database roles for migrations, requests and jobs, checked at startup, with time limits on every request; a `people` table; and sqlc-generated queries run one transaction per request.
+- Separate database roles for migrations, requests and jobs, checked at startup, with time limits on every request; a `people` table; and sqlc-generated queries, each request's in one transaction (plus one statement that checks a signed-in session). Every API request is cancelled after 30 seconds, and connecting to the database gives up after 5.
 - Background jobs with [River](https://riverqueue.com) (open-source edition) in the same process, as their own database role: every 15 minutes one deletes sessions, sign-in links, passkey requests, codes and rate-limit counts that are no longer needed, and another emails sign-in codes. At shutdown, running jobs get 10 seconds before they are cancelled.
 - Sign-in codes by email, over SMTP with go-mail: 6 digits, 10 minutes, tied to the browser that asked, stored only as an HMAC, with limits per address and per client counted in Postgres, so they hold across instances.
 - Sign-in backend: first-admin setup with a one-time link that the server logs while there is no organization, sign-in links for recovery from an admin command, sessions in an HttpOnly, SameSite=Strict cookie (30 days at most, 7 days idle), sign-out, and `GET /api/me`. Only token hashes are stored. Requests that change data from another site's page are rejected.
@@ -70,6 +70,8 @@ While there is no organization, the app logs a setup link that creates the organ
 To update, pull the new code and run `docker compose up --build` again; an install from before passkeys needs [one step first](#updating-an-install-from-before-passkeys). The build also pulls newer base images, which carry Go's and the runtime image's security fixes, and the `migrate` service applies any new migrations before the app starts. Compose names the project `performance-reviews` whatever the folder is called, so the data stays in the volume `performance-reviews_db-data`; container logs rotate at 5 files of 20 MB each. `docker compose pull --ignore-buildable` fetches a newer Postgres image without trying to pull the app's image, which is built locally.
 
 ## Serving it to other people
+
+First replace the development values from `.env.example`: `APP_SECRET` (`openssl rand -hex 32`), the database passwords (`openssl rand -hex 24`; a database created with the old ones keeps them, so set them with `ALTER ROLE … PASSWORD` too) and the Mailpit email settings. Unless `APP_URL` is localhost, the app refuses to start with any of them.
 
 Compose publishes the app on `127.0.0.1:8080` only, because the app speaks plain HTTP and Docker's published ports bypass host firewalls such as ufw. To serve it to others, put a reverse proxy with TLS in front of it. [Caddy](https://caddyserver.com/docs/automatic-https) on the same host gets and renews a certificate by itself:
 
@@ -238,12 +240,12 @@ sqlc reads the migrations as its schema and parses them with the PostgreSQL 17 g
 | `make run` | frontend plus binary, then `migrate` and `serve` outside Docker; export `.env` first, as above |
 | `make test` | Go tests with the race detector, then the frontend tests; each Go package's database tests share one Postgres in Docker, with a database of their own per test, and without Docker they are skipped (in CI they fail) |
 | `make e2e` | builds its own image (`performance-reviews-e2e:local`) and runs the end-to-end tests against a throwaway stack (project `performance-reviews-e2e`, port 18080) with Mailpit and Dex, an identity provider with test users (`web/e2e/dex.yaml`, compose's `sso` profile), removed afterwards, with the stack's logs printed when a test fails; the development stack's image and database are never touched |
-| `make lint` | `make actionlint` (the workflow files), `make check-versions` (Node, Go, pnpm and Postgres versions agree across files), golangci-lint and oxlint |
-| `make vuln` | govulncheck on the Go code |
+| `make lint` | `make actionlint` (the workflow files), `make check-versions` (Node, Go, pnpm, Postgres and Mailpit versions agree across files), golangci-lint and oxlint |
+| `make vuln` | govulncheck on the Go code (the weekly Audit workflow also checks the tools module) |
 | `make generate` | regenerate the Go server code and the TypeScript client after editing `api/openapi.yaml`, and the query code after editing a migration or a query in `internal/database/queries/` (run `make web` once first) |
 | `make build` | frontend plus a static binary in `bin/` |
 
-The binary's commands are `migrate` (as `app_owner`), `serve` (as `app_api`, and `app_auth` for passkey sign-ins, once migrations have run), `admin setup-link` and `admin login-link <email>` (as `app_owner`), and `healthcheck` (used by the container health check, since the image has no shell). `serve` and the admin commands need `APP_URL`. `serve` logs to stdout; the other commands keep stdout for what they print, such as a link, and log to stderr. `serve` warns when the database's schema is newer than its own migrations, as after rolling back to an older release.
+The binary's commands are `migrate` (as `app_owner`), `serve` (as `app_api`, `app_auth` for passkey sign-ins and single sign-on, and `app_worker` for background jobs, once migrations have run), `admin setup-link` and `admin login-link <email>` (as `app_owner`), and `healthcheck` (used by the container health check, since the image has no shell). `serve` and the admin commands need `APP_URL`. `serve` logs to stdout, in JSON, at the level `LOG_LEVEL` sets (debug, info, the default, warn or error); the other commands keep stdout for what they print, such as a link, and log to stderr. `serve` warns when the database's schema is newer than its own migrations, as after rolling back to an older release.
 
 ## Frontend conventions
 

@@ -2,6 +2,7 @@ package config
 
 import (
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -251,5 +252,67 @@ func TestOIDC(t *testing.T) {
 				t.Errorf("OIDC() = %+v, %v; want %+v, %v", got, ok, test.want, !test.off)
 			}
 		})
+	}
+}
+
+func TestRefuseExampleSettings(t *testing.T) {
+	served, err := ParseAppURL("https://reviews.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, err := ParseAppURL("http://localhost:8080")
+	if err != nil {
+		t.Fatal(err)
+	}
+	//nolint:gosec // G101: made-up settings for the test.
+	own := Config{
+		AppSecret:        strings.Repeat("a", 64),
+		DatabaseURL:      "postgres://app_api:9f2c4b@db:5432/app",
+		DatabaseOwnerURL: "postgres://app_owner:7e1d0a@db:5432/app",
+		SMTPHost:         "smtp.example.com",
+	}
+
+	tests := []struct {
+		name    string
+		appURL  *url.URL
+		change  func(*Config)
+		wantErr string
+	}{
+		{name: "your own settings", appURL: served},
+		{name: "the example secret", appURL: served, change: func(c *Config) { c.AppSecret = exampleAppSecret }, wantErr: "APP_SECRET is the example"},
+		{name: "an example request password", appURL: served, change: func(c *Config) { c.DatabaseURL = "postgres://app_api:dev-api-password@db:5432/app" }, wantErr: "DATABASE_URL uses a password from .env.example"},
+		{name: "an example owner password", appURL: served, change: func(c *Config) { c.DatabaseOwnerURL = "postgres://app_owner:dev-owner-password@db:5432/app" }, wantErr: "DATABASE_OWNER_URL"},
+		{name: "Mailpit", appURL: served, change: func(c *Config) { c.SMTPHost = "mailpit" }, wantErr: "SMTP_HOST is mailpit"},
+		{name: "all the examples on localhost", appURL: local, change: func(c *Config) {
+			c.AppSecret, c.DatabaseURL, c.SMTPHost = exampleAppSecret, "postgres://app_api:dev-api-password@localhost:55432/app", "mailpit"
+		}},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			c := own
+			if test.change != nil {
+				test.change(&c)
+			}
+
+			err := RefuseExampleSettings(test.appURL, c)
+			if test.wantErr == "" && err != nil {
+				t.Fatalf("err = %v, want none", err)
+			}
+			if test.wantErr != "" && (err == nil || !strings.Contains(err.Error(), test.wantErr)) {
+				t.Fatalf("err = %v, want one containing %q", err, test.wantErr)
+			}
+		})
+	}
+}
+
+// The check knows .env.example's APP_SECRET.
+func TestExampleAppSecretIsTheExamples(t *testing.T) {
+	example, err := os.ReadFile("../../.env.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(example), "\nAPP_SECRET="+exampleAppSecret+"\n") {
+		t.Errorf(".env.example's APP_SECRET is not %q; update exampleAppSecret with it", exampleAppSecret)
 	}
 }
