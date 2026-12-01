@@ -100,7 +100,7 @@ func New(config Config) (http.Handler, error) {
 	site.Handle("GET /", frontendHandler(config.Frontend))
 
 	root := http.NewServeMux()
-	root.Handle("/api/", crossOrigin(withClientIP(clientip.NewResolver(config.TrustedProxies), apiRoutes(apiMux))))
+	root.Handle("/api/", crossOrigin(withClientIP(clientip.NewResolver(config.TrustedProxies, logger), apiRoutes(apiMux))))
 	root.Handle("/", site)
 
 	return withMiddleware(logger, config.AppURL.Scheme == "https", root), nil

@@ -412,10 +412,10 @@ func TestPasskeySignInAsAuth(t *testing.T) {
 		}
 	})
 
-	t.Run("no more than 1000 sign-ins are open", func(t *testing.T) {
+	t.Run("no more than 10000 sign-ins are open", func(t *testing.T) {
 		_, err := database.Owner.Exec(ctx, `
 			INSERT INTO passkey_ceremonies (token_hash, session_data)
-			SELECT sha256(('open ' || i)::bytea), '{}' FROM generate_series(1, 1000) AS i`)
+			SELECT sha256(('open ' || i)::bytea), '{}' FROM generate_series(1, 10000) AS i`)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -425,7 +425,7 @@ func TestPasskeySignInAsAuth(t *testing.T) {
 			return err
 		}
 		if err := begin(); !errors.Is(err, pgx.ErrNoRows) {
-			t.Errorf("sign-in 1001: err = %v, want no rows", err)
+			t.Errorf("sign-in 10001: err = %v, want no rows", err)
 		}
 
 		if _, err := database.Owner.Exec(ctx, "UPDATE passkey_ceremonies SET expires_at = now() WHERE token_hash = sha256('open 1')"); err != nil {

@@ -306,3 +306,33 @@ func TestPasskeys(t *testing.T) {
 	wantStatus(t, "me where the others were signed out", ana.do(http.MethodGet, "/api/me", nil, nil), http.StatusOK)
 	wantProblem(t, "sign out other devices signed out", stranger.do(http.MethodDelete, "/api/me/other-sessions", nil, nil), http.StatusUnauthorized, api.NotSignedIn)
 }
+
+func TestPasskeySignInStartsPerClient(t *testing.T) {
+	t.Parallel()
+	postgres := databasetest.Start(t)
+	if _, err := database.Migrate(t.Context(), postgres.Owner); err != nil {
+		t.Fatal(err)
+	}
+	appURL := &url.URL{Scheme: "http", Host: "localhost:8080"}
+	server := newTestServerWithConfig(t, Config{
+		AppURL:   appURL,
+		Database: postgres.API,
+		Store:    database.NewStore(postgres.API),
+		Auth:     db.New(postgres.Auth),
+		Cookies:  auth.NewCookies(appURL),
+		Frontend: builtFrontend,
+	})
+
+	// A script without cookies or browser headers, which the cross-origin check lets through.
+	script := &browser{t: t, base: server.URL, client: &http.Client{}}
+	for i := range 60 {
+		if got := script.do(http.MethodPost, "/api/auth/passkey/options", nil, nil); got.status != http.StatusOK {
+			t.Fatalf("start %d: status = %d (%s)", i+1, got.status, got.body)
+		}
+	}
+	got := script.do(http.MethodPost, "/api/auth/passkey/options", nil, nil)
+	wantProblem(t, "the 61st start", got, http.StatusTooManyRequests, "Too many passkey sign-ins")
+	if got.header.Get("Retry-After") == "" {
+		t.Error("the 429 has no Retry-After")
+	}
+}

@@ -42,7 +42,7 @@ const createLoginLink = `-- name: CreateLoginLink :one
 INSERT INTO one_time_links (token_hash, purpose, person_id, expires_at)
 SELECT $1, 'login', p.id, now() + interval '15 minutes'
 FROM people AS p
-WHERE lower(p.email) = lower($2) AND p.status = 'active'
+WHERE lower(p.email COLLATE "C") = lower($2::text COLLATE "C") AND p.status = 'active'
 RETURNING expires_at
 `
 

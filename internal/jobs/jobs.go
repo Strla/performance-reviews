@@ -108,9 +108,10 @@ type signInCodeWorker struct {
 
 func (w *signInCodeWorker) Timeout(*river.Job[SendSignInCodeArgs]) time.Duration { return emailTimeout }
 
-// Work makes a new code for each try, stores its HMAC, and emails it, if the request is still open and its
-// address is an active person's; otherwise it sends nothing, which the browser cannot tell apart. Errors keep
-// the address out of what River stores; the log has the details.
+// Work makes a new code for each try and stores its HMAC, for every open request, so that a wrong code is
+// answered alike whether or not the address belongs to anyone. It emails the code only when the address is an
+// active person's; otherwise it sends nothing, which the browser cannot tell apart. Errors keep the address out
+// of what River stores; the log has the details.
 func (w *signInCodeWorker) Work(ctx context.Context, job *river.Job[SendSignInCodeArgs]) error {
 	if w.mail == nil {
 		return river.JobCancel(errors.New("email is not set up"))
@@ -122,10 +123,15 @@ func (w *signInCodeWorker) Work(ctx context.Context, job *river.Job[SendSignInCo
 		CodeHmac: auth.SignInCodeHMAC(w.secret, job.Args.CodeID, code),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
+		// The request was used or expired before the job ran.
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("prepare the sign-in code: %w", err)
+	}
+	if to == "" {
+		// No active person has the address: the code can be tried but goes nowhere.
+		return nil
 	}
 
 	if err := w.mail.Send(ctx, mail.SignInCode(to, code, w.appURL)); err != nil {

@@ -74,8 +74,17 @@ func (s *Server) RequestEmailCode(ctx context.Context, request RequestEmailCodeR
 	token, hash := auth.NewToken()
 	var retryAfter int32
 	err := s.store.AnonymousTx(ctx, pgx.ReadWrite, func(q *db.Queries, tx pgx.Tx) error {
-		for _, limit := range codeRequestLimits(email, clientip.Key(clientip.From(ctx))) {
-			wait, err := q.HitRateLimit(ctx, limit)
+		// The client's limit counts every request, so a client over it cannot use up an address's limits.
+		wait, err := q.HitRateLimit(ctx, clientCodeRequestLimit(clientip.Key(clientip.From(ctx))))
+		if err != nil || wait > 0 {
+			retryAfter = wait
+			return err
+		}
+
+		// An address's limits count only the codes it was sent: a refused request leaves them as they were.
+		limits := addressCodeRequestLimits(email)
+		for _, limit := range limits {
+			wait, err := q.RateLimitWait(ctx, db.RateLimitWaitParams(limit))
 			if err != nil {
 				return err
 			}
@@ -83,6 +92,17 @@ func (s *Server) RequestEmailCode(ctx context.Context, request RequestEmailCodeR
 		}
 		if retryAfter > 0 {
 			return nil
+		}
+		for _, limit := range limits {
+			wait, err := q.HitRateLimit(ctx, limit)
+			if err != nil {
+				return err
+			}
+			if wait > 0 {
+				// Another request for the address counted first; undo this one's counts.
+				retryAfter = wait
+				return errLimitTaken
+			}
 		}
 
 		id, err := q.CreateEmailCode(ctx, db.CreateEmailCodeParams{TokenHash: hash, Email: email})
@@ -93,7 +113,7 @@ func (s *Server) RequestEmailCode(ctx context.Context, request RequestEmailCodeR
 		_, err = s.jobs.InsertTx(ctx, tx, jobs.SendSignInCodeArgs{CodeID: id}, nil)
 		return err
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, errLimitTaken) {
 		return nil, fmt.Errorf("start an email-code sign-in: %w", err)
 	}
 
@@ -107,15 +127,22 @@ func (s *Server) RequestEmailCode(ctx context.Context, request RequestEmailCodeR
 	return RequestEmailCode202Response{Headers: RequestEmailCode202ResponseHeaders{SetCookie: new(s.cookies.EmailCode(token).String())}}, nil
 }
 
-// codeRequestLimits are the limits one request for a code counts against: once a minute and five times an hour
-// per address, and 30 times in 15 minutes per client. The address is counted by its hash.
-func codeRequestLimits(email, client string) []db.HitRateLimitParams {
+// errLimitTaken rolls back a request whose address another request counted against at the same moment.
+var errLimitTaken = errors.New("another request counted against the limit first")
+
+// clientCodeRequestLimit is the limit every request for a code counts against: 30 times in 15 minutes per client.
+func clientCodeRequestLimit(client string) db.HitRateLimitParams {
+	return db.HitRateLimitParams{LimitKey: "email-code-requests:client:" + client, WindowSeconds: clientWindowSeconds, MaxHits: codeRequestsPerClient}
+}
+
+// addressCodeRequestLimits are the limits of the codes sent to an address: once a minute and five times an hour.
+// The address is counted by its hash.
+func addressCodeRequestLimits(email string) []db.HitRateLimitParams {
 	address := addressKey(email)
 
 	return []db.HitRateLimitParams{
 		{LimitKey: "email-code-requests:minute:" + address, WindowSeconds: 60, MaxHits: codeRequestsPerAddressMinute},
 		{LimitKey: "email-code-requests:hour:" + address, WindowSeconds: 3600, MaxHits: codeRequestsPerAddressHour},
-		{LimitKey: "email-code-requests:client:" + client, WindowSeconds: clientWindowSeconds, MaxHits: codeRequestsPerClient},
 	}
 }
 

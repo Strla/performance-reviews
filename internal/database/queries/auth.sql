@@ -27,7 +27,7 @@ SELECT end_other_sessions() AS ended;
 INSERT INTO one_time_links (token_hash, purpose, person_id, expires_at)
 SELECT @link_hash, 'login', p.id, now() + interval '15 minutes'
 FROM people AS p
-WHERE lower(p.email) = lower(@email) AND p.status = 'active'
+WHERE lower(p.email COLLATE "C") = lower(sqlc.arg(email)::text COLLATE "C") AND p.status = 'active'
 RETURNING expires_at;
 
 -- name: GetMe :one

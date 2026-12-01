@@ -4,21 +4,27 @@ package clientip
 
 import (
 	"context"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 )
 
 // Resolver finds a request's client address.
 type Resolver struct {
 	trusted []netip.Prefix
+	logger  *slog.Logger
+	warned  *sync.Once
 }
 
 // NewResolver returns a Resolver that believes X-Forwarded-For only on requests from trusted, the reverse
-// proxies in front of the app.
-func NewResolver(trusted []netip.Prefix) Resolver {
-	return Resolver{trusted: trusted}
+// proxies in front of the app. The first time a request carries X-Forwarded-For from an address that is not
+// trusted, it logs a warning to logger: behind a proxy that TRUSTED_PROXIES does not list, every client counts
+// as the proxy, and all of them share one limit.
+func NewResolver(trusted []netip.Prefix, logger *slog.Logger) Resolver {
+	return Resolver{trusted: trusted, logger: logger, warned: new(sync.Once)}
 }
 
 // Of returns the client address of r. A client can write anything into X-Forwarded-For, but each proxy appends
@@ -28,6 +34,12 @@ func NewResolver(trusted []netip.Prefix) Resolver {
 func (r Resolver) Of(req *http.Request) netip.Addr {
 	addr := remoteAddr(req)
 	if !r.isTrusted(addr) {
+		if r.logger != nil && req.Header.Get("X-Forwarded-For") != "" {
+			r.warned.Do(func() {
+				r.logger.Warn("a request came through a proxy that TRUSTED_PROXIES does not list, so its clients share one limit; "+
+					"if the app runs behind a reverse proxy, set TRUSTED_PROXIES to it", "remote_addr", addr.String())
+			})
+		}
 		return addr
 	}
 
@@ -37,7 +49,7 @@ func (r Resolver) Of(req *http.Request) netip.Addr {
 		hops = append(hops, strings.Split(header, ",")...)
 	}
 	for i := len(hops) - 1; i >= 0; i-- {
-		hop, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
+		hop, err := parseHop(strings.TrimSpace(hops[i]))
 		if err != nil {
 			// Something before this proxy wrote nonsense; what is left of the list cannot be trusted.
 			return addr
@@ -51,6 +63,16 @@ func (r Resolver) Of(req *http.Request) netip.Addr {
 
 	// Every hop is a trusted proxy: the request started at the first of them.
 	return addr
+}
+
+// parseHop reads one X-Forwarded-For entry: an address, or an address with a port, as some proxies write it
+// ("203.0.113.7:51000", "[2001:db8::1]:51000").
+func parseHop(hop string) (netip.Addr, error) {
+	if addrPort, err := netip.ParseAddrPort(hop); err == nil {
+		return addrPort.Addr(), nil
+	}
+
+	return netip.ParseAddr(hop)
 }
 
 func (r Resolver) isTrusted(addr netip.Addr) bool {

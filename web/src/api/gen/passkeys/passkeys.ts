@@ -31,6 +31,7 @@ import type {
   PasskeyOptionsOutput,
   PasskeyOutput,
   Problem,
+  TooManyRequestsResponse,
   UnauthorizedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -98,7 +99,7 @@ export const getStartPasskeySignInUrl = () => {
 };
 
 /**
- * Returns the options to pass to navigator.credentials.get() (after PublicKeyCredential.parseRequestOptionsFromJSON) and sets a cookie that ties the sign-in to this browser for 5 minutes. The browser lets the person pick any passkey they have for this app.
+ * Returns the options to pass to navigator.credentials.get() (after PublicKeyCredential.parseRequestOptionsFromJSON) and sets a cookie that ties the sign-in to this browser for 5 minutes. The browser lets the person pick any passkey they have for this app. One client may start 60 sign-ins in 15 minutes.
  * @summary Start signing in with a passkey
  */
 export const startPasskeySignIn = async (
@@ -143,7 +144,11 @@ export const getStartPasskeySignInMutationKey = () =>
 
 export const getStartPasskeySignInMutationOptions = <
   TError = globalThis.Error & {
-    info?: CrossOriginResponse | Problem | UnexpectedErrorResponse;
+    info?:
+      | CrossOriginResponse
+      | TooManyRequestsResponse
+      | Problem
+      | UnexpectedErrorResponse;
     status?: number;
   },
   TContext = unknown,
@@ -185,17 +190,25 @@ export type StartPasskeySignInMutationResult = NonNullable<
 >;
 
 export type StartPasskeySignInMutationError = globalThis.Error & {
-  info?: CrossOriginResponse | Problem | UnexpectedErrorResponse;
+  info?:
+    | CrossOriginResponse
+    | TooManyRequestsResponse
+    | Problem
+    | UnexpectedErrorResponse;
   status?: number;
 };
 
 /**
- * Returns the options to pass to navigator.credentials.get() (after PublicKeyCredential.parseRequestOptionsFromJSON) and sets a cookie that ties the sign-in to this browser for 5 minutes. The browser lets the person pick any passkey they have for this app.
+ * Returns the options to pass to navigator.credentials.get() (after PublicKeyCredential.parseRequestOptionsFromJSON) and sets a cookie that ties the sign-in to this browser for 5 minutes. The browser lets the person pick any passkey they have for this app. One client may start 60 sign-ins in 15 minutes.
  * @summary Start signing in with a passkey
  */
 export const useStartPasskeySignIn = <
   TError = globalThis.Error & {
-    info?: CrossOriginResponse | Problem | UnexpectedErrorResponse;
+    info?:
+      | CrossOriginResponse
+      | TooManyRequestsResponse
+      | Problem
+      | UnexpectedErrorResponse;
     status?: number;
   },
   TContext = unknown,
