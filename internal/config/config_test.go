@@ -1,6 +1,7 @@
 package config
 
 import (
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -158,5 +159,97 @@ func TestParseTrustedProxies(t *testing.T) {
 		if err != nil || !slices.Equal(gotText, test.want) {
 			t.Errorf("ParseTrustedProxies(%q) = %q, %v; want %q", test.raw, gotText, err, test.want)
 		}
+	}
+}
+
+func TestOIDC(t *testing.T) {
+	const tenant = "72f988bf-86f1-41af-91ab-2d7cd011db47"
+	https, err := ParseAppURL("https://reviews.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	localhost, err := ParseAppURL("http://localhost:8080")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := func(c Config) Config {
+		c.OIDCClientID, c.OIDCClientSecret = "app", "secret"
+		return c
+	}
+
+	tests := []struct {
+		name    string
+		config  Config
+		appURL  *url.URL
+		want    OIDC
+		off     bool
+		wantErr string
+	}{
+		{name: "off", off: true},
+		{name: "a client ID without an issuer", config: Config{OIDCClientID: "app"}, wantErr: "OIDC_CLIENT_ID is set, but OIDC_ISSUER is not"},
+		{name: "a domain without an issuer", config: Config{OIDCGoogleDomain: "example.com"}, wantErr: "OIDC_GOOGLE_DOMAIN is set, but OIDC_ISSUER is not"},
+		{
+			name:   "Google with its domain",
+			config: client(Config{OIDCIssuer: "https://accounts.google.com", OIDCGoogleDomain: " Example.COM "}),
+			want:   OIDC{Issuer: "https://accounts.google.com", ClientID: "app", ClientSecret: "secret", Name: "Google", Kind: OIDCGoogle, GoogleDomain: "example.com"},
+		},
+		{name: "Google without a domain", config: client(Config{OIDCIssuer: "https://accounts.google.com"}), wantErr: "OIDC_GOOGLE_DOMAIN must be"},
+		{name: "Google with an address for a domain", config: client(Config{OIDCIssuer: "https://accounts.google.com", OIDCGoogleDomain: "ana@example.com"}), wantErr: "OIDC_GOOGLE_DOMAIN must be"},
+		{
+			name:   "Entra with a tenant",
+			config: client(Config{OIDCIssuer: "https://login.microsoftonline.com/" + strings.ToUpper(tenant) + "/v2.0"}),
+			want:   OIDC{Issuer: "https://login.microsoftonline.com/" + strings.ToUpper(tenant) + "/v2.0", ClientID: "app", ClientSecret: "secret", Name: "Microsoft", Kind: OIDCEntra, EntraTenant: tenant},
+		},
+		{name: "Entra for every tenant", config: client(Config{OIDCIssuer: "https://login.microsoftonline.com/common/v2.0"}), wantErr: "not common, organizations or consumers"},
+		{name: "Entra for every organization", config: client(Config{OIDCIssuer: "https://login.microsoftonline.com/organizations/v2.0"}), wantErr: "<tenant ID>"},
+		{name: "Entra by domain name", config: client(Config{OIDCIssuer: "https://login.microsoftonline.com/contoso.onmicrosoft.com/v2.0"}), wantErr: "<tenant ID>"},
+		{name: "Entra's version 1 issuer", config: client(Config{OIDCIssuer: "https://login.microsoftonline.com/" + tenant + "/"}), wantErr: "<tenant ID>"},
+		{
+			name:   "Keycloak with a name",
+			config: client(Config{OIDCIssuer: "https://sso.example.com/realms/acme", OIDCName: " Acme SSO "}),
+			want:   OIDC{Issuer: "https://sso.example.com/realms/acme", ClientID: "app", ClientSecret: "secret", Name: "Acme SSO", Kind: OIDCGeneric},
+		},
+		{
+			name:   "another provider without a name",
+			config: client(Config{OIDCIssuer: "https://example.okta.com"}),
+			want:   OIDC{Issuer: "https://example.okta.com", ClientID: "app", ClientSecret: "secret", Name: "SSO", Kind: OIDCGeneric},
+		},
+		{name: "a name too long", config: client(Config{OIDCIssuer: "https://example.okta.com", OIDCName: strings.Repeat("x", 41)}), wantErr: "OIDC_NAME must be 1 to 40"},
+		{name: "a name with a control character", config: client(Config{OIDCIssuer: "https://example.okta.com", OIDCName: "Ok\x07ta"}), wantErr: "OIDC_NAME must be"},
+		{name: "a name that turns text around", config: client(Config{OIDCIssuer: "https://example.okta.com", OIDCName: "Ok\u202eta"}), wantErr: "OIDC_NAME must be"},
+		{name: "a domain for another provider", config: client(Config{OIDCIssuer: "https://example.okta.com", OIDCGoogleDomain: "example.com"}), wantErr: "not Google's issuer"},
+		{name: "no client secret", config: Config{OIDCIssuer: "https://example.okta.com", OIDCClientID: "app"}, wantErr: "set OIDC_CLIENT_ID and OIDC_CLIENT_SECRET"},
+		{name: "plain http", config: client(Config{OIDCIssuer: "http://sso.example.com/realms/acme"}), wantErr: "must use https"},
+		{
+			name:   "plain http while the app runs on localhost",
+			config: client(Config{OIDCIssuer: "http://dex:5556/dex"}),
+			appURL: localhost,
+			want:   OIDC{Issuer: "http://dex:5556/dex", ClientID: "app", ClientSecret: "secret", Name: "SSO", Kind: OIDCGeneric},
+		},
+		{name: "not a URL", config: client(Config{OIDCIssuer: "accounts.google.com"}), wantErr: "must be the identity provider's issuer URL"},
+		{name: "a query", config: client(Config{OIDCIssuer: "https://sso.example.com/?realm=acme"}), wantErr: "no user, query or fragment"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			appURL := test.appURL
+			if appURL == nil {
+				appURL = https
+			}
+
+			got, ok, err := test.config.OIDC(appURL)
+			if test.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), test.wantErr) {
+					t.Fatalf("err = %v, want one containing %q", err, test.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok == test.off || got != test.want {
+				t.Errorf("OIDC() = %+v, %v; want %+v, %v", got, ok, test.want, !test.off)
+			}
+		})
 	}
 }

@@ -140,7 +140,8 @@ paths:
       operationId: getSignInMethods
       summary: The ways to sign in that this server offers
       description: >-
-        Passkeys and sign-in links always work; codes by email only when the server is set up to send email.
+        Passkeys and sign-in links always work; codes by email only when the server is set up to send email, and
+        single sign-on only when it is set up with an identity provider.
       tags:
         - auth
       security: []
@@ -234,6 +235,94 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/EmailSignInOff"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /api/auth/oidc/start:
+    post:
+      operationId: startSingleSignOn
+      summary: Start signing in with the identity provider
+      description: >-
+        Starts a sign-in with the identity provider the server is set up with, and returns the address to send
+        the browser to. A cookie ties the sign-in to this browser for 10 minutes; unlike the app's other cookies
+        it is SameSite=Lax, so that the browser sends it when the provider sends it back from the provider's own
+        site. After signing in, the browser goes to redirect, a path on this site.
+      tags:
+        - auth
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SingleSignOnStart"
+      responses:
+        "200":
+          description: The sign-in has started
+          headers:
+            Set-Cookie:
+              description: The cookie that ties the sign-in to this browser
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SingleSignOnRedirect"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/SingleSignOnUnavailable"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /api/auth/oidc/callback:
+    get:
+      operationId: finishSingleSignOn
+      summary: Where the identity provider sends the browser back
+      description: >-
+        The redirect URI to register with the identity provider, after APP_URL. Finishes the sign-in that
+        startSingleSignOn started in this browser, once, and sends the browser on: signed in, to the page it was
+        going to, or else to the sign-in page with sso set to why not (cancelled, expired, failed, unavailable,
+        outside, unverified, no-account or deactivated).
+      tags:
+        - auth
+      security: []
+      parameters:
+        - name: code
+          in: query
+          description: The authorization code
+          schema:
+            type: string
+        - name: state
+          in: query
+          description: Names the sign-in this browser started
+          schema:
+            type: string
+        - name: iss
+          in: query
+          description: The provider's issuer, from providers that send it (RFC 9207)
+          schema:
+            type: string
+        - name: error
+          in: query
+          description: The provider's error code, such as access_denied when the person cancelled
+          schema:
+            type: string
+      responses:
+        "303":
+          description: The browser goes on, signed in or to the sign-in page
+          headers:
+            Location:
+              required: true
+              description: Where the browser goes next
+              schema:
+                type: string
+            Set-Cookie:
+              description: The new session cookie, after signing in
+              schema:
+                type: string
         default:
           $ref: "#/components/responses/UnexpectedError"
   /api/auth/passkey/options:
@@ -556,6 +645,19 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
+    SingleSignOnUnavailable:
+      description: >-
+        Single sign-on is not set up, the identity provider cannot be reached, or too many sign-ins are open; try
+        again after the seconds Retry-After gives, if any
+      headers:
+        Retry-After:
+          description: Seconds to wait before trying again
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
     UnexpectedError:
       description: An unexpected error
       content:
@@ -639,6 +741,31 @@ components:
         emailCode:
           description: Whether codes by email work on this server.
           type: boolean
+        singleSignOn:
+          $ref: "#/components/schemas/SingleSignOn"
+    SingleSignOn:
+      description: The identity provider people can sign in with; absent when single sign-on is off.
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          description: What the sign-in button calls the provider, as in "Sign in with Google".
+          type: string
+    SingleSignOnStart:
+      type: object
+      properties:
+        redirect:
+          description: The path on this site to go to after signing in; anything else counts as /.
+          type: string
+    SingleSignOnRedirect:
+      type: object
+      required:
+        - url
+      properties:
+        url:
+          description: The identity provider's address to send the browser to.
+          type: string
     EmailCodeRequest:
       type: object
       required:

@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
+	"uuid"
 )
 
 // Config holds the settings every command needs.
@@ -34,6 +36,9 @@ type Config struct {
 	AppSecret string
 	// TrustedProxies lists the reverse proxies whose X-Forwarded-For the app believes; see ParseTrustedProxies.
 	TrustedProxies string
+
+	// Single sign-on settings; see OIDC.
+	OIDCIssuer, OIDCClientID, OIDCClientSecret, OIDCName, OIDCGoogleDomain string
 }
 
 // Load reads the configuration from the environment, filling in defaults.
@@ -54,7 +59,121 @@ func Load() Config {
 		SMTPFromName:      os.Getenv("SMTP_FROM_NAME"),
 		AppSecret:         os.Getenv("APP_SECRET"),
 		TrustedProxies:    os.Getenv("TRUSTED_PROXIES"),
+		OIDCIssuer:        os.Getenv("OIDC_ISSUER"),
+		OIDCClientID:      os.Getenv("OIDC_CLIENT_ID"),
+		OIDCClientSecret:  os.Getenv("OIDC_CLIENT_SECRET"),
+		OIDCName:          os.Getenv("OIDC_NAME"),
+		OIDCGoogleDomain:  os.Getenv("OIDC_GOOGLE_DOMAIN"),
 	}
+}
+
+// OIDCKind is the family of an identity provider, which decides how the app can tell that a token's email
+// address belongs to the person signing in.
+type OIDCKind string
+
+const (
+	// OIDCGoogle is Google: the account must belong to the company's Google Workspace domain, and Google must have
+	// verified the address.
+	OIDCGoogle OIDCKind = "google"
+	// OIDCEntra is Microsoft Entra ID with one company's tenant. Entra tokens have no email_verified claim, and
+	// their email claim can be set by any tenant's admin, so the address counts only with Microsoft's xms_edov
+	// claim (the email domain's owner is verified).
+	OIDCEntra OIDCKind = "entra"
+	// OIDCGeneric is any other OpenID Connect provider, such as Keycloak: the address counts when the token says
+	// email_verified.
+	OIDCGeneric OIDCKind = "generic"
+)
+
+// googleIssuer is Google's issuer, as its discovery document gives it.
+const googleIssuer = "https://accounts.google.com"
+
+// OIDC is the identity provider people may sign in with.
+type OIDC struct {
+	// Issuer identifies the provider; tokens must name it exactly.
+	Issuer string
+	// ClientID and ClientSecret are the app's registration at the provider.
+	ClientID     string
+	ClientSecret string
+	// Name is what the sign-in button calls the provider, as in "Sign in with Google".
+	Name string
+	Kind OIDCKind
+	// GoogleDomain is the Google Workspace domain whose accounts may sign in, in lower case; Google only.
+	GoogleDomain string
+	// EntraTenant is the ID of the Entra tenant, from the issuer; Entra only.
+	EntraTenant string
+}
+
+// OIDC returns the identity provider from OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_NAME and
+// OIDC_GOOGLE_DOMAIN. ok is false when OIDC_ISSUER is not set: single sign-on is then off. Settings that do not
+// fit together are an error, so a typo stops the app instead of switching single sign-on off. A plain http
+// issuer is accepted only while the app itself runs on http://localhost, for development and tests.
+func (c Config) OIDC(appURL *url.URL) (provider OIDC, ok bool, err error) {
+	if c.OIDCIssuer == "" {
+		for _, setting := range []struct{ name, value string }{
+			{"OIDC_CLIENT_ID", c.OIDCClientID}, {"OIDC_CLIENT_SECRET", c.OIDCClientSecret}, {"OIDC_NAME", c.OIDCName},
+			{"OIDC_GOOGLE_DOMAIN", c.OIDCGoogleDomain},
+		} {
+			if setting.value != "" {
+				return OIDC{}, false, fmt.Errorf("%s is set, but OIDC_ISSUER is not; set it to the identity provider's issuer, or remove %s", setting.name, setting.name)
+			}
+		}
+		return OIDC{}, false, nil
+	}
+
+	issuer, err := url.Parse(c.OIDCIssuer)
+	switch {
+	case err != nil || issuer.Host == "" || (issuer.Scheme != "https" && issuer.Scheme != "http"):
+		return OIDC{}, false, fmt.Errorf("OIDC_ISSUER %q must be the identity provider's issuer URL, such as https://accounts.google.com", c.OIDCIssuer)
+	case issuer.User != nil, issuer.RawQuery != "", issuer.Fragment != "":
+		return OIDC{}, false, fmt.Errorf("OIDC_ISSUER %q must have no user, query or fragment", c.OIDCIssuer)
+	case issuer.Scheme == "http" && (appURL.Scheme != "http" || !isLocalhost(appURL.Hostname())):
+		return OIDC{}, false, fmt.Errorf("OIDC_ISSUER %q must use https; plain http works only while APP_URL is http://localhost", c.OIDCIssuer)
+	case c.OIDCClientID == "" || c.OIDCClientSecret == "":
+		return OIDC{}, false, errors.New("OIDC_ISSUER is set; set OIDC_CLIENT_ID and OIDC_CLIENT_SECRET to the app's registration at the identity provider")
+	}
+
+	provider = OIDC{Issuer: c.OIDCIssuer, ClientID: c.OIDCClientID, ClientSecret: c.OIDCClientSecret, Kind: OIDCGeneric, Name: "SSO"}
+	switch {
+	case c.OIDCIssuer == googleIssuer:
+		provider.Kind, provider.Name = OIDCGoogle, "Google"
+		provider.GoogleDomain = strings.ToLower(strings.TrimSpace(c.OIDCGoogleDomain))
+		if !validDomain(provider.GoogleDomain) {
+			return OIDC{}, false, errors.New("OIDC_GOOGLE_DOMAIN must be the company's Google Workspace domain, such as example.com: only its accounts may sign in")
+		}
+	case strings.EqualFold(issuer.Hostname(), "login.microsoftonline.com"):
+		tenant, found := strings.CutSuffix(strings.TrimPrefix(issuer.Path, "/"), "/v2.0")
+		if _, err := uuid.Parse(tenant); !found || err != nil || issuer.Scheme != "https" {
+			return OIDC{}, false, fmt.Errorf("OIDC_ISSUER %q must be https://login.microsoftonline.com/<tenant ID>/v2.0, with the directory (tenant) ID from the app registration: only one company's tenant may sign in, not common, organizations or consumers", c.OIDCIssuer)
+		}
+		provider.Kind, provider.Name, provider.EntraTenant = OIDCEntra, "Microsoft", strings.ToLower(tenant)
+	}
+
+	if provider.Kind != OIDCGoogle && c.OIDCGoogleDomain != "" {
+		return OIDC{}, false, fmt.Errorf("OIDC_GOOGLE_DOMAIN is set, but OIDC_ISSUER is not Google's issuer, %s", googleIssuer)
+	}
+
+	if c.OIDCName != "" {
+		provider.Name = strings.TrimSpace(c.OIDCName)
+		if n := utf8.RuneCountInString(provider.Name); n == 0 || n > maxOIDCNameLength || strings.ContainsFunc(provider.Name, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) }) {
+			return OIDC{}, false, fmt.Errorf("OIDC_NAME must be 1 to %d characters, such as Okta or Keycloak; it names the provider on the sign-in button", maxOIDCNameLength)
+		}
+	}
+
+	return provider, true, nil
+}
+
+// maxOIDCNameLength is the longest name the sign-in button shows for the identity provider.
+const maxOIDCNameLength = 40
+
+// validDomain reports whether domain looks like a domain name with a dot, such as example.com.
+func validDomain(domain string) bool {
+	if len(domain) > 253 || !strings.Contains(domain, ".") || strings.HasPrefix(domain, ".") || strings.HasSuffix(domain, ".") {
+		return false
+	}
+
+	return !strings.ContainsFunc(domain, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' && r != '.'
+	})
 }
 
 // SMTPSecurity says how the connection to the mail server is encrypted.

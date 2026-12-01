@@ -24,6 +24,7 @@ Self-hosted, open-source performance reviews, 1:1s, goals and feedback, installe
 - Sign-in codes by email, over SMTP with go-mail: 6 digits, 10 minutes, tied to the browser that asked, stored only as an HMAC, with limits per address and per client counted in Postgres, so they hold across instances.
 - Sign-in backend: first-admin setup with a one-time link that the server logs while there is no organization, sign-in links for recovery from an admin command, sessions in an HttpOnly, SameSite=Strict cookie (30 days at most, 7 days idle), sign-out, and `GET /api/me`. Only token hashes are stored. Requests that change data from another site's page are rejected.
 - Passkeys: signing in with one without typing a user name, a suggestion to create one right after setup or a sign-in link, and a Security page (from the account menu) to add, rename and delete them. They use the browser's own WebAuthn JSON helpers (Chrome and Edge 129, Firefox 119, Safari 18.4); older browsers keep sign-in links. go-webauthn checks every response; each ceremony is stored on the server for 5 minutes and can be finished once, and only in the browser that started it, which can have a sign-in open in each of its tabs. Only a separate database role, `app_auth`, may start the session of a passkey sign-in that the server verified, so injected SQL through the request role cannot sign in as anyone.
+- Single sign-on with one identity provider through OpenID Connect, such as Google Workspace, Microsoft Entra ID or Keycloak, with go-oidc: the authorization code flow with PKCE, a state and a nonce, each sign-in stored on the server for 10 minutes and finished once, in the browser that started it. A person's account at the provider is identified by its issuer and subject; its first sign-in links it to the active person with the same email, and only when the provider vouches for the address. The server endpoints are built; the sign-in page's button comes next.
 - Setup and sign-in pages (an email field for codes that also suggests the person's passkeys, then a step for the code), and a signed-in shell with a sidebar, the account menu and light, dark or system themes; every string translatable, and status colours (on track, at risk, behind, recognition, inactive) as named theme tokens.
 - Row-level security on people and organizations. The database works out the current person from the session itself: the server passes the session's token hash, never a person's id, and the request role cannot read sessions or links, so injected SQL cannot pick whom to act as. It could still reuse the hash of the request it runs in, and a database that logs statements with their parameters records the hashes, so such logs need the same care as the database.
 - Security headers (strict Content-Security-Policy, nosniff, no referrer), read and write timeouts, body limits, JSON request logs. In compose, the app runs on a read-only filesystem without Linux capabilities.
@@ -98,6 +99,25 @@ The app sends one kind of email so far: sign-in codes. Without `SMTP_HOST` it se
 
 `.env.example` sends everything to [Mailpit](https://mailpit.axllent.org), which compose starts with the `mail` profile (`COMPOSE_PROFILES=mail`); it keeps the email and shows it at http://localhost:8025. A real install sets its own server and removes `COMPOSE_PROFILES`.
 
+### Single sign-on
+
+People can sign in with one identity provider through OpenID Connect. Without `OIDC_ISSUER` single sign-on is off; passkeys, codes and sign-in links work either way, so a provider that is down never locks anyone out.
+
+| Setting | Meaning |
+| --- | --- |
+| `OIDC_ISSUER` | the provider's issuer; see each provider below |
+| `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | the app's registration at the provider, as a confidential web application |
+| `OIDC_NAME` | what the sign-in button calls the provider; Google and Microsoft are named by default, others "SSO" |
+| `OIDC_GOOGLE_DOMAIN` | Google only, and required: the company's Google Workspace domain |
+
+Register `APP_URL` followed by `/api/auth/oidc/callback` as the redirect URI, such as `https://reviews.example.com/api/auth/oidc/callback`; the app logs it at start. The app asks the provider for the `openid` and `email` scopes, sends a PKCE challenge, and keeps none of the provider's tokens.
+
+The app never creates people from single sign-on. A person's first sign-in links their account at the provider to the active person with the same email, compared without regard to letter case, and only when the provider vouches that the address belongs to the account; from then on the account signs in by its issuer and subject, whatever its email becomes, and the person's own address in the app never changes because of it. A person has at most one account at each provider. Signing out ends the session in this app only, and deactivating someone at the provider ends nothing here: deactivate them in the app too.
+
+- **Google Workspace.** In the Google Cloud console, create an OAuth client of type "Web application" with the redirect URI, preferably in a project inside the company's organization with an "Internal" consent screen. Set `OIDC_ISSUER=https://accounts.google.com` and `OIDC_GOOGLE_DOMAIN` to the Workspace domain: the app refuses accounts whose `hd` claim names another domain or none, so a personal Google account made on a work address never signs in. An address counts when Google says `email_verified`.
+- **Microsoft Entra ID.** Register a single-tenant application with a "Web" redirect URI and a client secret, and under "Token configuration" add the optional claims `email` and `xms_edov` to the ID token. Set `OIDC_ISSUER=https://login.microsoftonline.com/<directory (tenant) ID>/v2.0`; the app refuses `common`, `organizations` and `consumers`, and tokens from another tenant. Entra has no `email_verified`, and any tenant's admins can set a user's email, so an address counts only when `xms_edov` says Microsoft verified the owner of its domain.
+- **Keycloak**, and other providers. Create a confidential client (client authentication on) with the standard flow, the redirect URI and PKCE method S256, and set `OIDC_ISSUER` to the realm's URL, such as `https://sso.example.com/realms/acme`. An address counts when the token says `email_verified`, so turn on "Verify email" in the realm, and leave self-registration off unless every address is verified.
+
 ## Signing in
 
 | Situation | What to do |
@@ -106,9 +126,10 @@ The app sends one kind of email so far: sign-in codes. Without `SMTP_HOST` it se
 | Someone lost access | `docker compose run --rm migrate admin login-link ana@example.com` prints a sign-in link for that person. It works once and for 15 minutes, and signs them out everywhere else. |
 | Someone lost a device | Deleting the device's passkey on the Security page signs them out on every other device; the API's `DELETE /api/me/other-sessions` does that without deleting anything. |
 | Everyday sign-in | A passkey, from the email field's suggestions or "Sign in with a passkey" on the sign-in page. After setup, a sign-in link or a code, the app suggests creating a passkey to anyone who has none; Security, in the account menu, lists them. |
+| Single sign-on | With an identity provider set up, a person signs in there and comes back signed in; their first sign-in links their account by email. |
 | Signing in by email | With email set up, the sign-in page asks for an address and emails a 6-digit code, which works for 10 minutes, once, and only in the browser that asked for it. The same field offers the person's passkeys among its suggestions, where the browser can. |
 
-Codes by email are a convenience with a single factor: anyone who can read the person's email can sign in as them. NIST's guidelines go further and do not accept email as an authenticator at all (SP 800-63B-4, 3.1.3.1), so passkeys, and single sign-on once it comes, are the stronger ways in. The app keeps a code from being guessed: the database stores only an HMAC of it, keyed by `APP_SECRET`; five wrong tries use a code up; an address gets one code a minute and five an hour, and 20 wrong codes a day lock it until the next day (UTC); a client may ask 30 times and be wrong 60 times in 15 minutes. The answer to a request is the same whether or not the address belongs to anyone, and the email goes out from a background job, so its timing tells nothing either.
+Codes by email are a convenience with a single factor: anyone who can read the person's email can sign in as them. NIST's guidelines go further and do not accept email as an authenticator at all (SP 800-63B-4, 3.1.3.1), so passkeys and single sign-on are the stronger ways in. The app keeps a code from being guessed: the database stores only an HMAC of it, keyed by `APP_SECRET`; five wrong tries use a code up; an address gets one code a minute and five an hour, and 20 wrong codes a day lock it until the next day (UTC); a client may ask 30 times and be wrong 60 times in 15 minutes. The answer to a request is the same whether or not the address belongs to anyone, and the email goes out from a background job, so its timing tells nothing either.
 
 Deactivating a person ends their sessions, their unused sign-in links and their open passkey requests, so reactivating them later restores none of these. The admin commands run as `app_owner`, so a server running as `app_api` cannot make sign-in links for anyone. Every link carries its token after `#`, which browsers never send to a server, so it stays out of access logs and proxies.
 
@@ -120,7 +141,7 @@ The app never connects as a superuser. [`deploy/postgres/bootstrap.sql`](deploy/
 | --- | --- | --- |
 | `app_owner` | the `migrate` command (`DATABASE_OWNER_URL`), run by the one-off `migrate` service | own the tables and change the schema |
 | `app_api` | the `serve` command (`DATABASE_URL`) | read and write only what each migration grants it, through row-level security; sessions and links only through database functions |
-| `app_auth` | the `serve` command (`DATABASE_AUTH_URL`), for passkey sign-ins only | start the session of a passkey sign-in that the server verified, through three database functions, and read the passkeys' public keys; nothing else |
+| `app_auth` | the `serve` command (`DATABASE_AUTH_URL`), for passkey sign-ins and single sign-on only | start the session of a passkey sign-in or a single sign-on that the server verified, through six database functions, and read the passkeys' public keys; nothing else |
 | `app_worker` | the `serve` command (`DATABASE_WORKER_URL`), for background jobs | work River's job queue, and delete expired sign-ins through one database function |
 
 `migrate` refuses to run as any role but `app_owner`. `serve` refuses to start if `DATABASE_URL` does not use `app_api`, `DATABASE_AUTH_URL` does not use `app_auth` or `DATABASE_WORKER_URL` does not use `app_worker`, if any of them is, or is a member of, a superuser, a role that bypasses row-level security or another of the app's roles, if it owns tables, or if a migration has not been applied. The app sets its session time limits itself when it connects; a setting in the database URL overrides one, written either as `&statement_timeout=30s` or as `&options=-c%20statement_timeout%3D30s`.
@@ -248,6 +269,8 @@ internal/database/queries/       SQL queries for sqlc
 internal/httpserver/             routing, sessions, cross-origin checks, frontend serving, security headers, error responses, request logging
 internal/jobs/                   background jobs on River, as app_worker
 internal/mail/                   email over SMTP, and its texts
+internal/oidc/                   single sign-on with an OpenID Connect provider, on go-oidc and x/oauth2
+internal/oidc/fakeprovider/      an OpenID Connect provider for tests
 internal/passkey/                WebAuthn ceremonies for passkeys, on go-webauthn
 tools/                           separate module for sqlc and actionlint
 web/                             React frontend, embedded into the binary

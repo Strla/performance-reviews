@@ -20,19 +20,27 @@ import type {
   UseQueryResult,
 } from "@tanstack/react-query";
 
-import { SignInMethods } from "../model";
+import {
+  SignInMethods,
+  SingleSignOnRedirect,
+  UnexpectedErrorResponse,
+} from "../model";
 import type {
   BadRequestResponse,
   CrossOriginResponse,
   EmailCodeRequest,
   EmailCodeSignIn,
   EmailSignInOffResponse,
+  FinishSingleSignOnParams,
   LinkSignIn,
   Problem,
   Setup,
   SignInMethodsOutput,
+  SingleSignOnRedirectOutput,
+  SingleSignOnStart,
+  SingleSignOnUnavailableResponse,
   TooManyRequestsResponse,
-  UnexpectedErrorResponse,
+  UnexpectedErrorResponseOutput,
 } from "../model";
 
 const getHeaders = (
@@ -457,7 +465,7 @@ export const getGetSignInMethodsUrl = () => {
 };
 
 /**
- * Passkeys and sign-in links always work; codes by email only when the server is set up to send email.
+ * Passkeys and sign-in links always work; codes by email only when the server is set up to send email, and single sign-on only when it is set up with an identity provider.
  * @summary The ways to sign in that this server offers
  */
 export const getSignInMethods = async (
@@ -537,7 +545,7 @@ export type GetSignInMethodsQueryError = globalThis.Error & {
 };
 
 /**
- * Passkeys and sign-in links always work; codes by email only when the server is set up to send email.
+ * Passkeys and sign-in links always work; codes by email only when the server is set up to send email, and single sign-on only when it is set up with an identity provider.
  * @summary The ways to sign in that this server offers
  */
 export function useGetSignInMethods<
@@ -570,7 +578,7 @@ export function useGetSignInMethods<
   queryKey: DataTag<QueryKey, TData, TError>;
 };
 /**
- * Passkeys and sign-in links always work; codes by email only when the server is set up to send email.
+ * Passkeys and sign-in links always work; codes by email only when the server is set up to send email, and single sign-on only when it is set up with an identity provider.
  * @summary The ways to sign in that this server offers
  */
 export function useGetSignInMethods<
@@ -603,7 +611,7 @@ export function useGetSignInMethods<
   queryKey: DataTag<QueryKey, TData, TError>;
 };
 /**
- * Passkeys and sign-in links always work; codes by email only when the server is set up to send email.
+ * Passkeys and sign-in links always work; codes by email only when the server is set up to send email, and single sign-on only when it is set up with an identity provider.
  * @summary The ways to sign in that this server offers
  */
 export function useGetSignInMethods<
@@ -628,7 +636,7 @@ export function useGetSignInMethods<
   queryKey: DataTag<QueryKey, TData, TError>;
 };
 /**
- * Passkeys and sign-in links always work; codes by email only when the server is set up to send email.
+ * Passkeys and sign-in links always work; codes by email only when the server is set up to send email, and single sign-on only when it is set up with an identity provider.
  * @summary The ways to sign in that this server offers
  */
 export function useGetSignInMethods<
@@ -945,3 +953,392 @@ export const useSignInWithEmailCode = <
     queryClient,
   );
 };
+export const getStartSingleSignOnUrl = () => {
+  return `/api/auth/oidc/start`;
+};
+
+/**
+ * Starts a sign-in with the identity provider the server is set up with, and returns the address to send the browser to. A cookie ties the sign-in to this browser for 10 minutes; unlike the app's other cookies it is SameSite=Lax, so that the browser sends it when the provider sends it back from the provider's own site. After signing in, the browser goes to redirect, a path on this site.
+ * @summary Start signing in with the identity provider
+ */
+export const startSingleSignOn = async (
+  singleSignOnStart?: SingleSignOnStart,
+  options?: RequestInit,
+): Promise<SingleSignOnRedirectOutput> => {
+  const res = await fetch(getStartSingleSignOnUrl(), {
+    ...options,
+    method: "POST",
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      options?.headers,
+    ),
+    body: JSON.stringify(singleSignOnStart),
+  });
+
+  const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: SingleSignOnRedirect;
+      status?: number;
+    } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, "cause", {
+        value: cause,
+        configurable: true,
+        writable: true,
+      });
+    }
+    throw err;
+  }
+  const parsedBody = body
+    ? contentType.includes("json")
+      ? JSON.parse(body)
+      : body
+    : {};
+  const data =
+    res.ok && contentType.includes("json")
+      ? SingleSignOnRedirect.parse(parsedBody)
+      : parsedBody;
+  return data;
+};
+
+export const getStartSingleSignOnMutationKey = () =>
+  ["startSingleSignOn"] as const;
+
+export const getStartSingleSignOnMutationOptions = <
+  TError = globalThis.Error & {
+    info?:
+      | BadRequestResponse
+      | CrossOriginResponse
+      | TooManyRequestsResponse
+      | SingleSignOnUnavailableResponse
+      | UnexpectedErrorResponse;
+    status?: number;
+  },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof startSingleSignOn>>,
+    TError,
+    StartSingleSignOnMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof startSingleSignOn>>,
+  TError,
+  StartSingleSignOnMutationVariables,
+  TContext
+> => {
+  const mutationKey = getStartSingleSignOnMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof startSingleSignOn>>,
+    StartSingleSignOnMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return startSingleSignOn(data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type StartSingleSignOnMutationResult = NonNullable<
+  Awaited<ReturnType<typeof startSingleSignOn>>
+>;
+export type StartSingleSignOnMutationBody = SingleSignOnStart | undefined;
+export type StartSingleSignOnMutationError = globalThis.Error & {
+  info?:
+    | BadRequestResponse
+    | CrossOriginResponse
+    | TooManyRequestsResponse
+    | SingleSignOnUnavailableResponse
+    | UnexpectedErrorResponse;
+  status?: number;
+};
+export type StartSingleSignOnMutationVariables = { data?: SingleSignOnStart };
+
+/**
+ * Starts a sign-in with the identity provider the server is set up with, and returns the address to send the browser to. A cookie ties the sign-in to this browser for 10 minutes; unlike the app's other cookies it is SameSite=Lax, so that the browser sends it when the provider sends it back from the provider's own site. After signing in, the browser goes to redirect, a path on this site.
+ * @summary Start signing in with the identity provider
+ */
+export const useStartSingleSignOn = <
+  TError = globalThis.Error & {
+    info?:
+      | BadRequestResponse
+      | CrossOriginResponse
+      | TooManyRequestsResponse
+      | SingleSignOnUnavailableResponse
+      | UnexpectedErrorResponse;
+    status?: number;
+  },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof startSingleSignOn>>,
+      TError,
+      StartSingleSignOnMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof startSingleSignOn>>,
+  TError,
+  StartSingleSignOnMutationVariables,
+  TContext
+> => {
+  return useMutation(getStartSingleSignOnMutationOptions(options), queryClient);
+};
+export const getFinishSingleSignOnUrl = (params?: FinishSingleSignOnParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/auth/oidc/callback?${stringifiedParams}`
+    : `/api/auth/oidc/callback`;
+};
+
+/**
+ * The redirect URI to register with the identity provider, after APP_URL. Finishes the sign-in that startSingleSignOn started in this browser, once, and sends the browser on: signed in, to the page it was going to, or else to the sign-in page with sso set to why not (cancelled, expired, failed, unavailable, outside, unverified, no-account or deactivated).
+ * @summary Where the identity provider sends the browser back
+ */
+export const finishSingleSignOn = async (
+  params?: FinishSingleSignOnParams,
+  options?: RequestInit,
+): Promise<UnexpectedErrorResponseOutput> => {
+  const res = await fetch(getFinishSingleSignOnUrl(params), {
+    ...options,
+    method: "GET",
+  });
+
+  const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: UnexpectedErrorResponse;
+      status?: number;
+    } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, "cause", {
+        value: cause,
+        configurable: true,
+        writable: true,
+      });
+    }
+    throw err;
+  }
+  const parsedBody = body
+    ? contentType.includes("json")
+      ? JSON.parse(body)
+      : body
+    : {};
+  const data =
+    res.ok && contentType.includes("json")
+      ? UnexpectedErrorResponse.parse(parsedBody)
+      : parsedBody;
+  return data;
+};
+
+export const getFinishSingleSignOnQueryKey = (
+  params?: FinishSingleSignOnParams,
+) => {
+  return [`/api/auth/oidc/callback`, ...(params ? [params] : [])] as const;
+};
+
+export const getFinishSingleSignOnQueryOptions = <
+  TData = Awaited<ReturnType<typeof finishSingleSignOn>>,
+  TError = globalThis.Error & {
+    info?: void | UnexpectedErrorResponse;
+    status?: number;
+  },
+>(
+  params?: FinishSingleSignOnParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof finishSingleSignOn>>,
+        TError,
+        TData
+      >
+    >;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getFinishSingleSignOnQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof finishSingleSignOn>>
+  > = ({ signal }) => finishSingleSignOn(params, { signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof finishSingleSignOn>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type FinishSingleSignOnQueryResult = NonNullable<
+  Awaited<ReturnType<typeof finishSingleSignOn>>
+>;
+export type FinishSingleSignOnQueryError = globalThis.Error & {
+  info?: void | UnexpectedErrorResponse;
+  status?: number;
+};
+
+/**
+ * The redirect URI to register with the identity provider, after APP_URL. Finishes the sign-in that startSingleSignOn started in this browser, once, and sends the browser on: signed in, to the page it was going to, or else to the sign-in page with sso set to why not (cancelled, expired, failed, unavailable, outside, unverified, no-account or deactivated).
+ * @summary Where the identity provider sends the browser back
+ */
+export function useFinishSingleSignOn<
+  TData = Awaited<ReturnType<typeof finishSingleSignOn>>,
+  TError = globalThis.Error & {
+    info?: void | UnexpectedErrorResponse;
+    status?: number;
+  },
+>(
+  params: undefined | FinishSingleSignOnParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof finishSingleSignOn>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof finishSingleSignOn>>,
+          TError,
+          Awaited<ReturnType<typeof finishSingleSignOn>>
+        >,
+        "initialData"
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * The redirect URI to register with the identity provider, after APP_URL. Finishes the sign-in that startSingleSignOn started in this browser, once, and sends the browser on: signed in, to the page it was going to, or else to the sign-in page with sso set to why not (cancelled, expired, failed, unavailable, outside, unverified, no-account or deactivated).
+ * @summary Where the identity provider sends the browser back
+ */
+export function useFinishSingleSignOn<
+  TData = Awaited<ReturnType<typeof finishSingleSignOn>>,
+  TError = globalThis.Error & {
+    info?: void | UnexpectedErrorResponse;
+    status?: number;
+  },
+>(
+  params?: FinishSingleSignOnParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof finishSingleSignOn>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof finishSingleSignOn>>,
+          TError,
+          Awaited<ReturnType<typeof finishSingleSignOn>>
+        >,
+        "initialData"
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * The redirect URI to register with the identity provider, after APP_URL. Finishes the sign-in that startSingleSignOn started in this browser, once, and sends the browser on: signed in, to the page it was going to, or else to the sign-in page with sso set to why not (cancelled, expired, failed, unavailable, outside, unverified, no-account or deactivated).
+ * @summary Where the identity provider sends the browser back
+ */
+export function useFinishSingleSignOn<
+  TData = Awaited<ReturnType<typeof finishSingleSignOn>>,
+  TError = globalThis.Error & {
+    info?: void | UnexpectedErrorResponse;
+    status?: number;
+  },
+>(
+  params?: FinishSingleSignOnParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof finishSingleSignOn>>,
+        TError,
+        TData
+      >
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * The redirect URI to register with the identity provider, after APP_URL. Finishes the sign-in that startSingleSignOn started in this browser, once, and sends the browser on: signed in, to the page it was going to, or else to the sign-in page with sso set to why not (cancelled, expired, failed, unavailable, outside, unverified, no-account or deactivated).
+ * @summary Where the identity provider sends the browser back
+ */
+export function useFinishSingleSignOn<
+  TData = Awaited<ReturnType<typeof finishSingleSignOn>>,
+  TError = globalThis.Error & {
+    info?: void | UnexpectedErrorResponse;
+    status?: number;
+  },
+>(
+  params?: FinishSingleSignOnParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof finishSingleSignOn>>,
+        TError,
+        TData
+      >
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getFinishSingleSignOnQueryOptions(params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}

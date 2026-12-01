@@ -9,7 +9,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 	"uuid"
@@ -195,6 +197,27 @@ type Setup struct {
 type SignInMethods struct {
 	// EmailCode Whether codes by email work on this server.
 	EmailCode bool `json:"emailCode"`
+
+	// SingleSignOn The identity provider people can sign in with; absent when single sign-on is off.
+	SingleSignOn *SingleSignOn `json:"singleSignOn,omitempty"`
+}
+
+// SingleSignOn The identity provider people can sign in with; absent when single sign-on is off.
+type SingleSignOn struct {
+	// Name What the sign-in button calls the provider, as in "Sign in with Google".
+	Name string `json:"name"`
+}
+
+// SingleSignOnRedirect defines model for SingleSignOnRedirect.
+type SingleSignOnRedirect struct {
+	// Url The identity provider's address to send the browser to.
+	Url string `json:"url"`
+}
+
+// SingleSignOnStart defines model for SingleSignOnStart.
+type SingleSignOnStart struct {
+	// Redirect The path on this site to go to after signing in; anything else counts as /.
+	Redirect *string `json:"redirect,omitempty"`
 }
 
 // BadRequest An error, as problem details (RFC 9457).
@@ -209,6 +232,9 @@ type EmailSignInOff = Problem
 // NotFound An error, as problem details (RFC 9457).
 type NotFound = Problem
 
+// SingleSignOnUnavailable An error, as problem details (RFC 9457).
+type SingleSignOnUnavailable = Problem
+
 // TooManyRequests An error, as problem details (RFC 9457).
 type TooManyRequests = Problem
 
@@ -221,6 +247,21 @@ type UnexpectedError = Problem
 // sessionContextKey is the context key for session security scheme
 type sessionContextKey string
 
+// FinishSingleSignOnParams defines parameters for FinishSingleSignOn.
+type FinishSingleSignOnParams struct {
+	// Code The authorization code
+	Code *string `form:"code,omitempty" json:"code,omitempty"`
+
+	// State Names the sign-in this browser started
+	State *string `form:"state,omitempty" json:"state,omitempty"`
+
+	// Iss The provider's issuer, from providers that send it (RFC 9207)
+	Iss *string `form:"iss,omitempty" json:"iss,omitempty"`
+
+	// Error The provider's error code, such as access_denied when the person cancelled
+	Error *string `form:"error,omitempty" json:"error,omitempty"`
+}
+
 // RequestEmailCodeJSONRequestBody defines body for RequestEmailCode for application/json ContentType.
 type RequestEmailCodeJSONRequestBody = EmailCodeRequest
 
@@ -229,6 +270,9 @@ type SignInWithEmailCodeJSONRequestBody = EmailCodeSignIn
 
 // SignInWithLinkJSONRequestBody defines body for SignInWithLink for application/json ContentType.
 type SignInWithLinkJSONRequestBody = LinkSignIn
+
+// StartSingleSignOnJSONRequestBody defines body for StartSingleSignOn for application/json ContentType.
+type StartSingleSignOnJSONRequestBody = SingleSignOnStart
 
 // SignInWithPasskeyJSONRequestBody defines body for SignInWithPasskey for application/json ContentType.
 type SignInWithPasskeyJSONRequestBody = PasskeyAssertion
@@ -256,6 +300,12 @@ type ServerInterface interface {
 	// GetSignInMethods The ways to sign in that this server offers
 	// (GET /api/auth/methods)
 	GetSignInMethods(w http.ResponseWriter, r *http.Request)
+	// FinishSingleSignOn Where the identity provider sends the browser back
+	// (GET /api/auth/oidc/callback)
+	FinishSingleSignOn(w http.ResponseWriter, r *http.Request, params FinishSingleSignOnParams)
+	// StartSingleSignOn Start signing in with the identity provider
+	// (POST /api/auth/oidc/start)
+	StartSingleSignOn(w http.ResponseWriter, r *http.Request)
 	// SignInWithPasskey Sign in with a passkey
 	// (POST /api/auth/passkey)
 	SignInWithPasskey(w http.ResponseWriter, r *http.Request)
@@ -350,6 +400,92 @@ func (siw *ServerInterfaceWrapper) GetSignInMethods(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetSignInMethods(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// FinishSingleSignOn operation middleware
+func (siw *ServerInterfaceWrapper) FinishSingleSignOn(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params FinishSingleSignOnParams
+
+	// ------------- Optional query parameter "code" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "code", r.URL.Query(), &params.Code, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "code"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "code", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "state" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "state", r.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "iss" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "iss", r.URL.Query(), &params.Iss, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "iss"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "iss", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "error" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "error", r.URL.Query(), &params.Error, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "error"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "error", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FinishSingleSignOn(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartSingleSignOn operation middleware
+func (siw *ServerInterfaceWrapper) StartSingleSignOn(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartSingleSignOn(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -720,6 +856,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/auth/methods", wrapper.GetSignInMethods)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/auth/email-code", wrapper.RequestEmailCode)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/auth/email-code/sign-in", wrapper.SignInWithEmailCode)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/auth/oidc/start", wrapper.StartSingleSignOn)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/auth/oidc/callback", wrapper.FinishSingleSignOn)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/auth/passkey/options", wrapper.StartPasskeySignIn)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/auth/passkey", wrapper.SignInWithPasskey)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/me", wrapper.GetMe)
@@ -740,6 +878,15 @@ type CrossOriginApplicationProblemPlusJSONResponse Problem
 type EmailSignInOffApplicationProblemPlusJSONResponse Problem
 
 type NotFoundApplicationProblemPlusJSONResponse Problem
+
+type SingleSignOnUnavailableResponseHeaders struct {
+	RetryAfter *int
+}
+type SingleSignOnUnavailableApplicationProblemPlusJSONResponse struct {
+	Body Problem
+
+	Headers SingleSignOnUnavailableResponseHeaders
+}
 
 type TooManyRequestsResponseHeaders struct {
 	RetryAfter *int
@@ -1118,6 +1265,198 @@ type GetSignInMethodsdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response GetSignInMethodsdefaultApplicationProblemPlusJSONResponse) VisitGetSignInMethodsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FinishSingleSignOnRequestObject struct {
+	Params FinishSingleSignOnParams
+}
+
+type FinishSingleSignOnResponseObject interface {
+	VisitFinishSingleSignOnResponse(w http.ResponseWriter) error
+}
+
+type FinishSingleSignOn303ResponseHeaders struct {
+	Location  string
+	SetCookie *string
+}
+
+type FinishSingleSignOn303Response struct {
+	Headers FinishSingleSignOn303ResponseHeaders
+}
+
+func (response FinishSingleSignOn303Response) VisitFinishSingleSignOnResponse(w http.ResponseWriter) error {
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	if response.Headers.SetCookie != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Set-Cookie", *response.Headers.SetCookie, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Set-Cookie: %w", err)
+			}
+			w.Header().Set("Set-Cookie", v)
+		}
+	}
+	w.WriteHeader(303)
+	return nil
+}
+
+type FinishSingleSignOndefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response FinishSingleSignOndefaultApplicationProblemPlusJSONResponse) VisitFinishSingleSignOnResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartSingleSignOnRequestObject struct {
+	Body *StartSingleSignOnJSONRequestBody
+}
+
+type StartSingleSignOnResponseObject interface {
+	VisitStartSingleSignOnResponse(w http.ResponseWriter) error
+}
+
+type StartSingleSignOn200ResponseHeaders struct {
+	SetCookie *string
+}
+
+type StartSingleSignOn200JSONResponse struct {
+	Body    SingleSignOnRedirect
+	Headers StartSingleSignOn200ResponseHeaders
+}
+
+func (response StartSingleSignOn200JSONResponse) VisitStartSingleSignOnResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.SetCookie != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Set-Cookie", *response.Headers.SetCookie, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Set-Cookie: %w", err)
+			}
+			w.Header().Set("Set-Cookie", v)
+		}
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartSingleSignOn400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response StartSingleSignOn400ApplicationProblemPlusJSONResponse) VisitStartSingleSignOnResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartSingleSignOn403ApplicationProblemPlusJSONResponse struct {
+	CrossOriginApplicationProblemPlusJSONResponse
+}
+
+func (response StartSingleSignOn403ApplicationProblemPlusJSONResponse) VisitStartSingleSignOnResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.CrossOriginApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartSingleSignOn429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response StartSingleSignOn429ApplicationProblemPlusJSONResponse) VisitStartSingleSignOnResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartSingleSignOn503ApplicationProblemPlusJSONResponse struct {
+	SingleSignOnUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response StartSingleSignOn503ApplicationProblemPlusJSONResponse) VisitStartSingleSignOnResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartSingleSignOndefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response StartSingleSignOndefaultApplicationProblemPlusJSONResponse) VisitStartSingleSignOnResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -2183,6 +2522,12 @@ type StrictServerInterface interface {
 	// GetSignInMethods The ways to sign in that this server offers
 	// (GET /api/auth/methods)
 	GetSignInMethods(ctx context.Context, request GetSignInMethodsRequestObject) (GetSignInMethodsResponseObject, error)
+	// FinishSingleSignOn Where the identity provider sends the browser back
+	// (GET /api/auth/oidc/callback)
+	FinishSingleSignOn(ctx context.Context, request FinishSingleSignOnRequestObject) (FinishSingleSignOnResponseObject, error)
+	// StartSingleSignOn Start signing in with the identity provider
+	// (POST /api/auth/oidc/start)
+	StartSingleSignOn(ctx context.Context, request StartSingleSignOnRequestObject) (StartSingleSignOnResponseObject, error)
 	// SignInWithPasskey Sign in with a passkey
 	// (POST /api/auth/passkey)
 	SignInWithPasskey(ctx context.Context, request SignInWithPasskeyRequestObject) (SignInWithPasskeyResponseObject, error)
@@ -2373,6 +2718,66 @@ func (sh *strictHandler) GetSignInMethods(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSignInMethodsResponseObject); ok {
 		if err := validResponse.VisitGetSignInMethodsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// FinishSingleSignOn operation middleware
+func (sh *strictHandler) FinishSingleSignOn(w http.ResponseWriter, r *http.Request, params FinishSingleSignOnParams) {
+	var request FinishSingleSignOnRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.FinishSingleSignOn(ctx, request.(FinishSingleSignOnRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FinishSingleSignOn")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(FinishSingleSignOnResponseObject); ok {
+		if err := validResponse.VisitFinishSingleSignOnResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartSingleSignOn operation middleware
+func (sh *strictHandler) StartSingleSignOn(w http.ResponseWriter, r *http.Request) {
+	var request StartSingleSignOnRequestObject
+
+	var body StartSingleSignOnJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StartSingleSignOn(ctx, request.(StartSingleSignOnRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartSingleSignOn")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartSingleSignOnResponseObject); ok {
+		if err := validResponse.VisitStartSingleSignOnResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
