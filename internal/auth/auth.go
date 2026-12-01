@@ -1,12 +1,16 @@
 // Package auth holds the parts of signing in that do not touch the database: random tokens and their hashes,
-// sign-in links, the session and passkey sign-in cookies, and what a request carries of them in its context.
+// sign-in links and codes, the session, passkey and email-code cookies, and what a request carries of them in
+// its context.
 package auth
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"fmt"
+	"math/big"
 	"net/http"
 	"net/url"
 	"time"
@@ -56,21 +60,22 @@ const PasskeySignInLifetime = 5 * time.Minute
 // Cookies makes the session cookie, and the cookie that ties a passkey sign-in to a browser, for the address
 // the app is served at.
 type Cookies struct {
-	name         string
-	ceremonyName string
-	secure       bool
+	name          string
+	ceremonyName  string
+	emailCodeName string
+	secure        bool
 }
 
-// NewCookies returns the cookie settings for appURL. Over HTTPS the cookies are named "__Host-session" and
-// "__Host-passkey", which browsers accept only with Secure, Path=/ and no Domain, so no other host can set or
-// overwrite them. On http://localhost they are plain "session" and "passkey" cookies without Secure, since
-// Safari drops Secure cookies there.
+// NewCookies returns the cookie settings for appURL. Over HTTPS the cookies are named "__Host-session",
+// "__Host-passkey" and "__Host-email-code", which browsers accept only with Secure, Path=/ and no Domain, so no
+// other host can set or overwrite them. On http://localhost they are plain "session", "passkey" and
+// "email-code" cookies without Secure, since Safari drops Secure cookies there.
 func NewCookies(appURL *url.URL) Cookies {
 	if appURL.Scheme == "https" {
-		return Cookies{name: "__Host-session", ceremonyName: "__Host-passkey", secure: true}
+		return Cookies{name: "__Host-session", ceremonyName: "__Host-passkey", emailCodeName: "__Host-email-code", secure: true}
 	}
 
-	return Cookies{name: "session", ceremonyName: "passkey"}
+	return Cookies{name: "session", ceremonyName: "passkey", emailCodeName: "email-code"}
 }
 
 // Name returns the session cookie's name.
@@ -102,6 +107,17 @@ func (c Cookies) PasskeySignIn(token string) *http.Cookie {
 // PasskeySignInToken returns the passkey sign-in token the request carries, if any.
 func (c Cookies) PasskeySignInToken(r *http.Request) (string, bool) {
 	return value(r, c.ceremonyName)
+}
+
+// EmailCode returns a cookie that holds the token of a sign-in with an emailed code for as long as the code
+// works, so the code works only in the browser that asked for it.
+func (c Cookies) EmailCode(token string) *http.Cookie {
+	return c.cookie(c.emailCodeName, token, int(EmailCodeLifetime/time.Second))
+}
+
+// EmailCodeToken returns the email-code sign-in token the request carries, if any.
+func (c Cookies) EmailCodeToken(r *http.Request) (string, bool) {
+	return value(r, c.emailCodeName)
 }
 
 func value(r *http.Request, name string) (string, bool) {
@@ -139,6 +155,7 @@ type Session struct {
 type (
 	sessionKey       struct{}
 	passkeySignInKey struct{}
+	emailCodeKey     struct{}
 )
 
 // WithSession returns a context that carries session.
@@ -161,4 +178,41 @@ func WithPasskeySignIn(ctx context.Context, tokenHash []byte) context.Context {
 func PasskeySignInFrom(ctx context.Context) ([]byte, bool) {
 	tokenHash, ok := ctx.Value(passkeySignInKey{}).([]byte)
 	return tokenHash, ok
+}
+
+// WithEmailCode returns a context that carries the token hash of the request's email-code cookie.
+func WithEmailCode(ctx context.Context, tokenHash []byte) context.Context {
+	return context.WithValue(ctx, emailCodeKey{}, tokenHash)
+}
+
+// EmailCodeFrom returns the token hash of the email-code sign-in in ctx, if any.
+func EmailCodeFrom(ctx context.Context) ([]byte, bool) {
+	tokenHash, ok := ctx.Value(emailCodeKey{}).([]byte)
+	return tokenHash, ok
+}
+
+// EmailCodeLifetime is how long a sign-in code sent by email works; the database sets the same expiry.
+const EmailCodeLifetime = 10 * time.Minute
+
+// SignInCodeLength is the number of digits in a sign-in code: a guess has a one in a million chance.
+const SignInCodeLength = 6
+
+// NewSignInCode returns a sign-in code of SignInCodeLength random digits.
+func NewSignInCode() string {
+	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+	if err != nil {
+		panic(fmt.Sprintf("crypto/rand failed: %v", err))
+	}
+
+	return fmt.Sprintf("%06d", n)
+}
+
+// SignInCodeHMAC returns what the database stores for code: its HMAC-SHA256, keyed by the app's secret, over
+// the request's id and the code. Without the secret, the stored value tells nothing about the code, though a
+// million guesses would find a plain hash of it.
+func SignInCodeHMAC(secret []byte, requestID uuid.UUID, code string) []byte {
+	mac := hmac.New(sha256.New, secret)
+	mac.Write(requestID[:])
+	mac.Write([]byte(code))
+	return mac.Sum(nil)
 }

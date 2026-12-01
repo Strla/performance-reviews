@@ -20,7 +20,8 @@ Self-hosted, open-source performance reviews, 1:1s, goals and feedback, installe
 - API errors as problem details (RFC 9457, `application/problem+json`), including unknown routes, wrong methods, oversized bodies and handler panics, with internal causes logged, never sent. No API response may be cached.
 - Migrations that are safe when several instances start at once (Postgres advisory lock), and that give up rather than queue behind a lock.
 - Separate database roles for migrations, requests and jobs, checked at startup, with time limits on every request; a `people` table; and sqlc-generated queries run one transaction per request.
-- Background jobs with [River](https://riverqueue.com) (open-source edition) in the same process, as their own database role. One job so far: every 15 minutes it deletes sessions, sign-in links and passkey requests that can no longer sign anyone in. At shutdown, running jobs get 10 seconds before they are cancelled.
+- Background jobs with [River](https://riverqueue.com) (open-source edition) in the same process, as their own database role: every 15 minutes one deletes sessions, sign-in links, passkey requests, codes and rate-limit counts that are no longer needed, and another emails sign-in codes. At shutdown, running jobs get 10 seconds before they are cancelled.
+- Sign-in codes by email, over SMTP with go-mail: 6 digits, 10 minutes, tied to the browser that asked, stored only as an HMAC, with limits per address and per client counted in Postgres, so they hold across instances.
 - Sign-in backend: first-admin setup with a one-time link that the server logs while there is no organization, sign-in links for recovery from an admin command, sessions in an HttpOnly, SameSite=Strict cookie (30 days at most, 7 days idle), sign-out, and `GET /api/me`. Only token hashes are stored. Requests that change data from another site's page are rejected.
 - Passkeys: signing in with one without typing a user name, a suggestion to create one right after setup or a sign-in link, and a Security page (from the account menu) to add, rename and delete them. They use the browser's own WebAuthn JSON helpers (Chrome and Edge 129, Firefox 119, Safari 18.4); older browsers keep sign-in links. go-webauthn checks every response; each ceremony is stored on the server for 5 minutes and can be finished once. Only a separate database role, `app_auth`, may start the session of a passkey sign-in that the server verified, so injected SQL through the request role cannot sign in as anyone.
 - Setup and sign-in pages, and a signed-in shell with a sidebar, the account menu and light, dark or system themes; every string translatable, and status colours (on track, at risk, behind, recognition, inactive) as named theme tokens.
@@ -81,6 +82,22 @@ Caddy needs a DNS record for the name pointing at the server, and ports 80 and 4
 
 Passkeys belong to `APP_URL`'s host name. Changing only the port or the scheme keeps them working; changing the host name, say from `reviews.example.com` to `people.example.com`, makes every passkey stop working, and people need a sign-in link to add new ones.
 
+The app limits how often one client may ask for sign-in codes, and it tells clients apart by address. Through Docker's published port, every request seems to come from the compose network's gateway, such as `172.21.0.1`, so with a proxy in front, set `TRUSTED_PROXIES` in `.env` to that network: `172.16.0.0/12` covers the networks Docker makes by default, and `docker network inspect performance-reviews_default` shows the one in use. The app then takes the client from `X-Forwarded-For`: the right-most address that is not a trusted proxy, since clients can forge the rest. Caddy and nginx's `$proxy_add_x_forwarded_for` both append the address they saw. Left empty, every client behind the proxy shares one limit.
+
+### Email
+
+The app sends one kind of email so far: sign-in codes. Without `SMTP_HOST` it sends none, and the sign-in page offers no codes; passkeys and the admin's sign-in links still work.
+
+| Setting | Meaning |
+| --- | --- |
+| `SMTP_HOST`, `SMTP_PORT` | the mail server; the port defaults to 587, 465 or 25 by `SMTP_SECURITY` |
+| `SMTP_SECURITY` | `starttls` (the default: plain connection, then STARTTLS, refused without it), `tls` (TLS from the start) or `none` |
+| `SMTP_USERNAME`, `SMTP_PASSWORD` | the sign-in to the server, both or neither |
+| `SMTP_FROM`, `SMTP_FROM_NAME` | the sender's address, in a domain the server may send for (SPF, DKIM), and its name, by default "Performance Reviews" |
+| `APP_SECRET` | needed with `SMTP_HOST`; generate it with `openssl rand -hex 32` |
+
+`.env.example` sends everything to [Mailpit](https://mailpit.axllent.org), which compose starts with the `mail` profile (`COMPOSE_PROFILES=mail`); it keeps the email and shows it at http://localhost:8025. A real install sets its own server and removes `COMPOSE_PROFILES`.
+
 ## Signing in
 
 | Situation | What to do |
@@ -89,6 +106,9 @@ Passkeys belong to `APP_URL`'s host name. Changing only the port or the scheme k
 | Someone lost access | `docker compose run --rm migrate admin login-link ana@example.com` prints a sign-in link for that person. It works once and for 15 minutes, and signs them out everywhere else. |
 | Someone lost a device | Deleting the device's passkey on the Security page signs them out on every other device; the API's `DELETE /api/me/other-sessions` does that without deleting anything. |
 | Everyday sign-in | "Sign in with a passkey" on the sign-in page. After setup or a sign-in link, the app suggests creating a passkey to anyone who has none; Security, in the account menu, lists them. |
+| Signing in by email | With email set up, the API emails a 6-digit code (`POST /api/auth/email-code`), which works for 10 minutes, once, and only in the browser that asked for it; the sign-in page for it comes next. |
+
+Codes by email are a convenience with a single factor: anyone who can read the person's email can sign in as them. NIST's guidelines go further and do not accept email as an authenticator at all (SP 800-63B-4, 3.1.3.1), so passkeys, and single sign-on once it comes, are the stronger ways in. The app keeps a code from being guessed: the database stores only an HMAC of it, keyed by `APP_SECRET`; five wrong tries use a code up; an address gets one code a minute and five an hour, and 20 wrong codes a day lock it until the next day (UTC); a client may ask 30 times and be wrong 60 times in 15 minutes. The answer to a request is the same whether or not the address belongs to anyone, and the email goes out from a background job, so its timing tells nothing either.
 
 Deactivating a person ends their sessions, their unused sign-in links and their open passkey requests, so reactivating them later restores none of these. The admin commands run as `app_owner`, so a server running as `app_api` cannot make sign-in links for anyone. Every link carries its token after `#`, which browsers never send to a server, so it stays out of access logs and proxies.
 
@@ -175,8 +195,9 @@ Requires Go 1.27 (the go command fetches the 1.27.4 toolchain that `go.mod` asks
 ```bash
 [ -f .env ] || cp .env.example .env
 make web                                  # build the frontend into web/dist
-docker compose up db -d                   # start Postgres only, on 127.0.0.1:55432 (DB_PORT in .env)
+docker compose up db mailpit -d           # Postgres on 127.0.0.1:55432 (DB_PORT in .env), Mailpit on 1025 and 8025
 set -a && . ./.env && set +a
+export SMTP_HOST=localhost                # Mailpit, as seen from outside compose
 go run ./cmd/performance-reviews migrate  # as app_owner
 go run ./cmd/performance-reviews serve    # as app_api, app_auth and app_worker; API and frontend on 127.0.0.1:8080
 ```
@@ -217,7 +238,8 @@ api/                             OpenAPI contract
 cmd/performance-reviews/         entry point and commands
 deploy/postgres/                 database role setup script
 internal/api/                    generated handlers and their implementation
-internal/auth/                   tokens, sign-in links and the session cookie
+internal/auth/                   tokens, sign-in links and codes, and the cookies
+internal/clientip/               a request's client address behind trusted proxies
 internal/config/                 settings from environment variables
 internal/database/               connection pools, migrations, role checks and the per-request transaction helper
 internal/database/databasetest/  a throwaway Postgres for tests, set up by the role script, one server per test package
@@ -225,6 +247,7 @@ internal/database/db/            generated query code (do not edit)
 internal/database/queries/       SQL queries for sqlc
 internal/httpserver/             routing, sessions, cross-origin checks, frontend serving, security headers, error responses, request logging
 internal/jobs/                   background jobs on River, as app_worker
+internal/mail/                   email over SMTP, and its texts
 internal/passkey/                WebAuthn ceremonies for passkeys, on go-webauthn
 tools/                           separate module for sqlc and actionlint
 web/                             React frontend, embedded into the binary

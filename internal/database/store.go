@@ -45,6 +45,14 @@ func (s *Store) Anonymous(ctx context.Context, access pgx.TxAccessMode, fn func(
 	})
 }
 
+// AnonymousTx runs fn like Anonymous, and gives it the transaction as well, so it can add a background job that
+// exists only if the transaction commits.
+func (s *Store) AnonymousTx(ctx context.Context, access pgx.TxAccessMode, fn func(*db.Queries, pgx.Tx) error) error {
+	return s.inTransaction(ctx, "", access, func(tx pgx.Tx) error {
+		return fn(s.queries.WithTx(tx), tx)
+	})
+}
+
 // inTransaction sets the session, or clears it when sessionHash is "", only for this transaction, so it never
 // leaks to the next request that borrows the same pooled connection.
 func (s *Store) inTransaction(ctx context.Context, sessionHash string, access pgx.TxAccessMode, fn func(pgx.Tx) error) error {

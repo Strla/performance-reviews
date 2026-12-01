@@ -10,6 +10,17 @@ import (
 	"uuid"
 )
 
+type EmailCode struct {
+	ID        uuid.UUID
+	TokenHash []byte
+	Email     string
+	CodeHmac  []byte
+	Tries     int32
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	UsedAt    *time.Time
+}
+
 type OneTimeLink struct {
 	TokenHash []byte
 	Purpose   string
@@ -83,6 +94,13 @@ type Person struct {
 	Status         string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+}
+
+type RateLimit struct {
+	Key         string
+	WindowStart time.Time
+	WindowEnd   time.Time
+	Hits        int32
 }
 
 type Session struct {

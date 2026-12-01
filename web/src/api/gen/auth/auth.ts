@@ -4,20 +4,34 @@
  * Performance Reviews API
  * OpenAPI spec version: 0.1.0
  */
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
+  DataTag,
+  DefinedInitialDataOptions,
+  DefinedUseQueryResult,
   MutationFunction,
   QueryClient,
+  QueryFunction,
+  QueryKey,
+  UndefinedInitialDataOptions,
   UseMutationOptions,
   UseMutationResult,
+  UseQueryOptions,
+  UseQueryResult,
 } from "@tanstack/react-query";
 
+import { SignInMethods } from "../model";
 import type {
   BadRequestResponse,
   CrossOriginResponse,
+  EmailCodeRequest,
+  EmailCodeSignIn,
+  EmailSignInOffResponse,
   LinkSignIn,
   Problem,
   Setup,
+  SignInMethodsOutput,
+  TooManyRequestsResponse,
   UnexpectedErrorResponse,
 } from "../model";
 
@@ -57,6 +71,24 @@ const getHeaders = (
     RequestInit["headers"],
     Record<string, unknown>
   >;
+};
+
+const withQueryKey = <T extends object, K>(
+  query: T,
+  queryKey: K,
+): T & { queryKey: K } => {
+  const result = { queryKey } as T & { queryKey: K };
+  for (const key of Object.keys(query)) {
+    // The explicit queryKey always wins, matching the previous
+    // `{ ...query, queryKey }` spread where it was set last.
+    if (key === "queryKey") continue;
+    Object.defineProperty(result, key, {
+      enumerable: true,
+      configurable: true,
+      get: () => (query as Record<string, unknown>)[key],
+    });
+  }
+  return result;
 };
 
 export const getCompleteSetupUrl = () => {
@@ -419,4 +451,497 @@ export const useSignOut = <
   TContext
 > => {
   return useMutation(getSignOutMutationOptions(options), queryClient);
+};
+export const getGetSignInMethodsUrl = () => {
+  return `/api/auth/methods`;
+};
+
+/**
+ * Passkeys and sign-in links always work; codes by email only when the server is set up to send email.
+ * @summary The ways to sign in that this server offers
+ */
+export const getSignInMethods = async (
+  options?: RequestInit,
+): Promise<SignInMethodsOutput> => {
+  const res = await fetch(getGetSignInMethodsUrl(), {
+    ...options,
+    method: "GET",
+  });
+
+  const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: SignInMethods; status?: number } =
+      new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, "cause", {
+        value: cause,
+        configurable: true,
+        writable: true,
+      });
+    }
+    throw err;
+  }
+  const parsedBody = body
+    ? contentType.includes("json")
+      ? JSON.parse(body)
+      : body
+    : {};
+  const data =
+    res.ok && contentType.includes("json")
+      ? SignInMethods.parse(parsedBody)
+      : parsedBody;
+  return data;
+};
+
+export const getGetSignInMethodsQueryKey = () => {
+  return [`/api/auth/methods`] as const;
+};
+
+export const getGetSignInMethodsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSignInMethods>>,
+  TError = globalThis.Error & {
+    info?: UnexpectedErrorResponse;
+    status?: number;
+  },
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<Awaited<ReturnType<typeof getSignInMethods>>, TError, TData>
+  >;
+  fetch?: RequestInit;
+}) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetSignInMethodsQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getSignInMethods>>
+  > = ({ signal }) => getSignInMethods({ signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSignInMethods>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetSignInMethodsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSignInMethods>>
+>;
+export type GetSignInMethodsQueryError = globalThis.Error & {
+  info?: UnexpectedErrorResponse;
+  status?: number;
+};
+
+/**
+ * Passkeys and sign-in links always work; codes by email only when the server is set up to send email.
+ * @summary The ways to sign in that this server offers
+ */
+export function useGetSignInMethods<
+  TData = Awaited<ReturnType<typeof getSignInMethods>>,
+  TError = globalThis.Error & {
+    info?: UnexpectedErrorResponse;
+    status?: number;
+  },
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSignInMethods>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSignInMethods>>,
+          TError,
+          Awaited<ReturnType<typeof getSignInMethods>>
+        >,
+        "initialData"
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * Passkeys and sign-in links always work; codes by email only when the server is set up to send email.
+ * @summary The ways to sign in that this server offers
+ */
+export function useGetSignInMethods<
+  TData = Awaited<ReturnType<typeof getSignInMethods>>,
+  TError = globalThis.Error & {
+    info?: UnexpectedErrorResponse;
+    status?: number;
+  },
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSignInMethods>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSignInMethods>>,
+          TError,
+          Awaited<ReturnType<typeof getSignInMethods>>
+        >,
+        "initialData"
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * Passkeys and sign-in links always work; codes by email only when the server is set up to send email.
+ * @summary The ways to sign in that this server offers
+ */
+export function useGetSignInMethods<
+  TData = Awaited<ReturnType<typeof getSignInMethods>>,
+  TError = globalThis.Error & {
+    info?: UnexpectedErrorResponse;
+    status?: number;
+  },
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSignInMethods>>,
+        TError,
+        TData
+      >
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * Passkeys and sign-in links always work; codes by email only when the server is set up to send email.
+ * @summary The ways to sign in that this server offers
+ */
+export function useGetSignInMethods<
+  TData = Awaited<ReturnType<typeof getSignInMethods>>,
+  TError = globalThis.Error & {
+    info?: UnexpectedErrorResponse;
+    status?: number;
+  },
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSignInMethods>>,
+        TError,
+        TData
+      >
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetSignInMethodsQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getRequestEmailCodeUrl = () => {
+  return `/api/auth/email-code`;
+};
+
+/**
+ * Emails a 6-digit code to the address if it belongs to an active person, and sets a cookie that ties the code to this browser for 10 minutes. The answer is the same whether or not the address belongs to anyone. A new request replaces the address's unused code. An address may ask once a minute and 5 times an hour, and a client 30 times in 15 minutes.
+ * @summary Email a sign-in code
+ */
+export const requestEmailCode = async (
+  emailCodeRequest: EmailCodeRequest,
+  options?: RequestInit,
+): Promise<void> => {
+  const res = await fetch(getRequestEmailCodeUrl(), {
+    ...options,
+    method: "POST",
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      options?.headers,
+    ),
+    body: JSON.stringify(emailCodeRequest),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: void; status?: number } =
+      new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, "cause", {
+        value: cause,
+        configurable: true,
+        writable: true,
+      });
+    }
+    throw err;
+  }
+  const data: void = body ? JSON.parse(body) : undefined;
+  return data;
+};
+
+export const getRequestEmailCodeMutationKey = () =>
+  ["requestEmailCode"] as const;
+
+export const getRequestEmailCodeMutationOptions = <
+  TError = globalThis.Error & {
+    info?:
+      | BadRequestResponse
+      | CrossOriginResponse
+      | TooManyRequestsResponse
+      | EmailSignInOffResponse
+      | UnexpectedErrorResponse;
+    status?: number;
+  },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof requestEmailCode>>,
+    TError,
+    RequestEmailCodeMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof requestEmailCode>>,
+  TError,
+  RequestEmailCodeMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRequestEmailCodeMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof requestEmailCode>>,
+    RequestEmailCodeMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return requestEmailCode(data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RequestEmailCodeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof requestEmailCode>>
+>;
+export type RequestEmailCodeMutationBody = EmailCodeRequest;
+export type RequestEmailCodeMutationError = globalThis.Error & {
+  info?:
+    | BadRequestResponse
+    | CrossOriginResponse
+    | TooManyRequestsResponse
+    | EmailSignInOffResponse
+    | UnexpectedErrorResponse;
+  status?: number;
+};
+export type RequestEmailCodeMutationVariables = { data: EmailCodeRequest };
+
+/**
+ * Emails a 6-digit code to the address if it belongs to an active person, and sets a cookie that ties the code to this browser for 10 minutes. The answer is the same whether or not the address belongs to anyone. A new request replaces the address's unused code. An address may ask once a minute and 5 times an hour, and a client 30 times in 15 minutes.
+ * @summary Email a sign-in code
+ */
+export const useRequestEmailCode = <
+  TError = globalThis.Error & {
+    info?:
+      | BadRequestResponse
+      | CrossOriginResponse
+      | TooManyRequestsResponse
+      | EmailSignInOffResponse
+      | UnexpectedErrorResponse;
+    status?: number;
+  },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof requestEmailCode>>,
+      TError,
+      RequestEmailCodeMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof requestEmailCode>>,
+  TError,
+  RequestEmailCodeMutationVariables,
+  TContext
+> => {
+  return useMutation(getRequestEmailCodeMutationOptions(options), queryClient);
+};
+export const getSignInWithEmailCodeUrl = () => {
+  return `/api/auth/email-code/sign-in`;
+};
+
+/**
+ * Works only in the browser that asked for the code, while it is the address's newest and for 10 minutes. Five wrong codes use it up; 20 wrong codes in a day for one address, or 60 in 15 minutes from one client, stop further tries until the limit's window ends.
+ * @summary Sign in with an emailed code
+ */
+export const signInWithEmailCode = async (
+  emailCodeSignIn: EmailCodeSignIn,
+  options?: RequestInit,
+): Promise<void> => {
+  const res = await fetch(getSignInWithEmailCodeUrl(), {
+    ...options,
+    method: "POST",
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      options?.headers,
+    ),
+    body: JSON.stringify(emailCodeSignIn),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: void; status?: number } =
+      new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, "cause", {
+        value: cause,
+        configurable: true,
+        writable: true,
+      });
+    }
+    throw err;
+  }
+  const data: void = body ? JSON.parse(body) : undefined;
+  return data;
+};
+
+export const getSignInWithEmailCodeMutationKey = () =>
+  ["signInWithEmailCode"] as const;
+
+export const getSignInWithEmailCodeMutationOptions = <
+  TError = globalThis.Error & {
+    info?:
+      | BadRequestResponse
+      | Problem
+      | TooManyRequestsResponse
+      | EmailSignInOffResponse
+      | UnexpectedErrorResponse;
+    status?: number;
+  },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof signInWithEmailCode>>,
+    TError,
+    SignInWithEmailCodeMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof signInWithEmailCode>>,
+  TError,
+  SignInWithEmailCodeMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSignInWithEmailCodeMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof signInWithEmailCode>>,
+    SignInWithEmailCodeMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return signInWithEmailCode(data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SignInWithEmailCodeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof signInWithEmailCode>>
+>;
+export type SignInWithEmailCodeMutationBody = EmailCodeSignIn;
+export type SignInWithEmailCodeMutationError = globalThis.Error & {
+  info?:
+    | BadRequestResponse
+    | Problem
+    | TooManyRequestsResponse
+    | EmailSignInOffResponse
+    | UnexpectedErrorResponse;
+  status?: number;
+};
+export type SignInWithEmailCodeMutationVariables = { data: EmailCodeSignIn };
+
+/**
+ * Works only in the browser that asked for the code, while it is the address's newest and for 10 minutes. Five wrong codes use it up; 20 wrong codes in a day for one address, or 60 in 15 minutes from one client, stop further tries until the limit's window ends.
+ * @summary Sign in with an emailed code
+ */
+export const useSignInWithEmailCode = <
+  TError = globalThis.Error & {
+    info?:
+      | BadRequestResponse
+      | Problem
+      | TooManyRequestsResponse
+      | EmailSignInOffResponse
+      | UnexpectedErrorResponse;
+    status?: number;
+  },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof signInWithEmailCode>>,
+      TError,
+      SignInWithEmailCodeMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof signInWithEmailCode>>,
+  TError,
+  SignInWithEmailCodeMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getSignInWithEmailCodeMutationOptions(options),
+    queryClient,
+  );
 };
