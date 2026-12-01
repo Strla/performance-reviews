@@ -16,7 +16,7 @@ import (
 )
 
 // sessions passes the session cookie of each API operation to the handler as an auth.Session, and the passkey
-// sign-in cookie as its token's hash. For operations that need a signed-in person, those the contract does not
+// sign-in and email-code cookies as their tokens' hashes. For operations that need a signed-in person, those the contract does not
 // exempt with "security: []", it first checks the session in the database and answers 401 without one, and
 // then asks the browser to drop a cookie whose session has ended.
 func sessions(store *database.Store, cookies auth.Cookies, logger *slog.Logger) api.MiddlewareFunc {
@@ -27,6 +27,10 @@ func sessions(store *database.Store, cookies auth.Cookies, logger *slog.Logger) 
 
 			if token, ok := cookies.PasskeySignInToken(r); ok {
 				ctx = auth.WithPasskeySignIn(ctx, auth.HashToken(token))
+				r = r.WithContext(ctx)
+			}
+			if token, ok := cookies.EmailCodeToken(r); ok {
+				ctx = auth.WithEmailCode(ctx, auth.HashToken(token))
 				r = r.WithContext(ctx)
 			}
 

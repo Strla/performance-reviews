@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"uuid"
 )
 
 func TestNewToken(t *testing.T) {
@@ -39,19 +40,22 @@ func TestLinks(t *testing.T) {
 
 func TestCookies(t *testing.T) {
 	tests := []struct {
-		appURL      string
-		wantSession string
-		wantRemoval string
+		appURL        string
+		wantSession   string
+		wantRemoval   string
+		wantEmailCode string
 	}{
 		{
-			appURL:      "https://reviews.example.com",
-			wantSession: "__Host-session=abc; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict",
-			wantRemoval: "__Host-session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict",
+			appURL:        "https://reviews.example.com",
+			wantSession:   "__Host-session=abc; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict",
+			wantRemoval:   "__Host-session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict",
+			wantEmailCode: "__Host-email-code=abc; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Strict",
 		},
 		{
-			appURL:      "http://localhost:8080",
-			wantSession: "session=abc; Path=/; Max-Age=2592000; HttpOnly; SameSite=Strict",
-			wantRemoval: "session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict",
+			appURL:        "http://localhost:8080",
+			wantSession:   "session=abc; Path=/; Max-Age=2592000; HttpOnly; SameSite=Strict",
+			wantRemoval:   "session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict",
+			wantEmailCode: "email-code=abc; Path=/; Max-Age=600; HttpOnly; SameSite=Strict",
 		},
 	}
 
@@ -69,6 +73,10 @@ func TestCookies(t *testing.T) {
 			if got := cookies.Removal().String(); got != test.wantRemoval {
 				t.Errorf("removal = %q, want %q", got, test.wantRemoval)
 			}
+			emailCode := cookies.EmailCode("abc")
+			if got := emailCode.String(); got != test.wantEmailCode {
+				t.Errorf("email-code cookie = %q, want %q", got, test.wantEmailCode)
+			}
 
 			request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, test.appURL, nil)
 			if err != nil {
@@ -82,5 +90,39 @@ func TestCookies(t *testing.T) {
 				t.Errorf("Token = %q, %v; want abc", token, ok)
 			}
 		})
+	}
+}
+
+func TestNewSignInCode(t *testing.T) {
+	seen := map[string]bool{}
+	for range 1000 {
+		code := NewSignInCode()
+		if len(code) != SignInCodeLength || strings.Trim(code, "0123456789") != "" {
+			t.Fatalf("NewSignInCode() = %q, want %d digits", code, SignInCodeLength)
+		}
+		seen[code] = true
+	}
+	// A thousand draws from a million codes repeat about once on average; more points at a broken source.
+	if len(seen) < 990 {
+		t.Errorf("1000 codes held only %d different ones", len(seen))
+	}
+}
+
+func TestSignInCodeHMAC(t *testing.T) {
+	secret := []byte(strings.Repeat("s", 32))
+	id := uuid.NewV7()
+	mac := SignInCodeHMAC(secret, id, "123456")
+
+	if len(mac) != 32 || !bytes.Equal(mac, SignInCodeHMAC(secret, id, "123456")) {
+		t.Fatalf("SignInCodeHMAC = %x, want 32 bytes, the same each time", mac)
+	}
+	for name, other := range map[string][]byte{
+		"another code":    SignInCodeHMAC(secret, id, "123457"),
+		"another request": SignInCodeHMAC(secret, uuid.NewV7(), "123456"),
+		"another secret":  SignInCodeHMAC([]byte(strings.Repeat("t", 32)), id, "123456"),
+	} {
+		if bytes.Equal(mac, other) {
+			t.Errorf("%s gives the same HMAC", name)
+		}
 	}
 }

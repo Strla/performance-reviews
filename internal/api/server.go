@@ -14,6 +14,7 @@ import (
 	"github.com/strla/performance-reviews/internal/auth"
 	"github.com/strla/performance-reviews/internal/database"
 	"github.com/strla/performance-reviews/internal/database/db"
+	"github.com/strla/performance-reviews/internal/jobs"
 	"github.com/strla/performance-reviews/internal/passkey"
 )
 
@@ -35,20 +36,27 @@ type Config struct {
 	Auth *db.Queries
 	// Passkeys runs the WebAuthn ceremonies; without it, the passkey operations fail.
 	Passkeys *passkey.RelyingParty
-	// Cookies makes the session and passkey sign-in cookies.
+	// Cookies makes the session, passkey and email-code cookies.
 	Cookies auth.Cookies
+	// Jobs adds background jobs inside a request's transaction; see jobs.NewInserter.
+	Jobs *jobs.Client
+	// EmailCodeSecret keys the HMACs of emailed sign-in codes. Without it, or without Jobs, the server offers
+	// no sign-in codes.
+	EmailCodeSecret []byte
 	// Logger receives what the operations log.
 	Logger *slog.Logger
 }
 
 // Server implements the operations defined in api/openapi.yaml.
 type Server struct {
-	db       Pinger
-	store    *database.Store
-	auth     *db.Queries
-	passkeys *passkey.RelyingParty
-	cookies  auth.Cookies
-	logger   *slog.Logger
+	db              Pinger
+	store           *database.Store
+	auth            *db.Queries
+	passkeys        *passkey.RelyingParty
+	cookies         auth.Cookies
+	jobs            *jobs.Client
+	emailCodeSecret []byte
+	logger          *slog.Logger
 }
 
 var _ StrictServerInterface = (*Server)(nil)
@@ -56,12 +64,14 @@ var _ StrictServerInterface = (*Server)(nil)
 // NewServer returns a Server that works with config.
 func NewServer(config Config) *Server {
 	return &Server{
-		db:       config.Database,
-		store:    config.Store,
-		auth:     config.Auth,
-		passkeys: config.Passkeys,
-		cookies:  config.Cookies,
-		logger:   config.Logger,
+		db:              config.Database,
+		store:           config.Store,
+		auth:            config.Auth,
+		passkeys:        config.Passkeys,
+		cookies:         config.Cookies,
+		jobs:            config.Jobs,
+		emailCodeSecret: config.EmailCodeSecret,
+		logger:          config.Logger,
 	}
 }
 

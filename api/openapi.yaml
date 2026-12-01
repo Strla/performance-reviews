@@ -135,6 +135,107 @@ paths:
           $ref: "#/components/responses/CrossOrigin"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /api/auth/methods:
+    get:
+      operationId: getSignInMethods
+      summary: The ways to sign in that this server offers
+      description: >-
+        Passkeys and sign-in links always work; codes by email only when the server is set up to send email.
+      tags:
+        - auth
+      security: []
+      responses:
+        "200":
+          description: The sign-in methods
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SignInMethods"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /api/auth/email-code:
+    post:
+      operationId: requestEmailCode
+      summary: Email a sign-in code
+      description: >-
+        Emails a 6-digit code to the address if it belongs to an active person, and sets a cookie that ties the
+        code to this browser for 10 minutes. The answer is the same whether or not the address belongs to
+        anyone. A new request replaces the address's unused code. An address may ask once a minute and 5 times
+        an hour, and a client 30 times in 15 minutes.
+      tags:
+        - auth
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailCodeRequest"
+      responses:
+        "202":
+          description: If the address belongs to an active person, a code is on its way
+          headers:
+            Set-Cookie:
+              description: The cookie that ties the code to this browser
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/CrossOrigin"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/EmailSignInOff"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /api/auth/email-code/sign-in:
+    post:
+      operationId: signInWithEmailCode
+      summary: Sign in with an emailed code
+      description: >-
+        Works only in the browser that asked for the code, while it is the address's newest and for 10 minutes.
+        Five wrong codes use it up; 20 wrong codes in a day for one address, or 60 in 15 minutes from one
+        client, stop further tries until the limit's window ends.
+      tags:
+        - auth
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailCodeSignIn"
+      responses:
+        "204":
+          description: Signed in
+          headers:
+            Set-Cookie:
+              description: The new session cookie
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          description: The code is wrong, or the request came from another site's page
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "410":
+          description: >-
+            The code can no longer be used: it expired, was used, was replaced by a newer one or was tried 5
+            times, or was asked for in another browser; ask for a new one
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/EmailSignInOff"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
   /api/auth/passkey/options:
     post:
       operationId: startPasskeySignIn
@@ -438,6 +539,23 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
+    TooManyRequests:
+      description: Too many requests; try again after the seconds Retry-After gives
+      headers:
+        Retry-After:
+          description: Seconds to wait before trying again
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    EmailSignInOff:
+      description: The server is not set up to send email, so it offers no sign-in codes
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
     UnexpectedError:
       description: An unexpected error
       content:
@@ -513,6 +631,34 @@ components:
           type: string
           format: email
           maxLength: 254
+    SignInMethods:
+      type: object
+      required:
+        - emailCode
+      properties:
+        emailCode:
+          description: Whether codes by email work on this server.
+          type: boolean
+    EmailCodeRequest:
+      type: object
+      required:
+        - email
+      properties:
+        email:
+          description: The address to send the code to, of at most 254 bytes in UTF-8.
+          type: string
+          format: email
+          maxLength: 254
+    EmailCodeSignIn:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          description: The code from the email; spaces and dashes in it are ignored.
+          type: string
+          minLength: 1
+          maxLength: 32
     LinkSignIn:
       type: object
       required:

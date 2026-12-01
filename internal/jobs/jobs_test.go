@@ -4,14 +4,22 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"errors"
 	"log/slog"
+	"net"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
+
 	"github.com/strla/performance-reviews/internal/database"
 	"github.com/strla/performance-reviews/internal/database/databasetest"
+	"github.com/strla/performance-reviews/internal/database/db"
+	"github.com/strla/performance-reviews/internal/mail"
 )
 
 // TestMain removes the Postgres server the package's tests share once they are done.
@@ -69,7 +77,7 @@ func TestWorkerPurgesExpiredSignInsOnStart(t *testing.T) {
 
 	var logs syncBuffer
 	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	client, err := NewClient(postgres.Worker, logger)
+	client, err := NewClient(Config{Pool: postgres.Worker, Logger: logger})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,5 +120,97 @@ func TestWorkerPurgesExpiredSignInsOnStart(t *testing.T) {
 
 	if strings.Contains(logs.String(), "permission denied") || strings.Contains(logs.String(), `"level":"ERROR"`) {
 		t.Errorf("the worker logged errors: %s", logs.String())
+	}
+}
+
+// fakeMailer answers every Send with err, after keeping the message.
+type fakeMailer struct {
+	sent []mail.Message
+	err  error
+}
+
+func (m *fakeMailer) Send(_ context.Context, message mail.Message) error {
+	m.sent = append(m.sent, message)
+	return m.err
+}
+
+// The sign-in code job sends only to an active person's open request, and lets River retry only what may pass.
+func TestSendSignInCode(t *testing.T) {
+	t.Parallel()
+	postgres := databasetest.Start(t)
+	ctx := t.Context()
+
+	if _, err := database.Migrate(ctx, postgres.Owner); err != nil {
+		t.Fatal(err)
+	}
+	_, err := postgres.Owner.Exec(ctx, `
+		WITH organization AS (INSERT INTO organizations (name) VALUES ('Example') RETURNING id)
+		INSERT INTO people (organization_id, email, name, role) SELECT id, 'ana@example.com', 'Ana', 'admin' FROM organization`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	api := db.New(postgres.API)
+	newRequest := func(email string) *river.Job[SendSignInCodeArgs] {
+		t.Helper()
+		hash := make([]byte, 32)
+		_, _ = rand.Read(hash)
+		id, err := api.CreateEmailCode(ctx, db.CreateEmailCodeParams{TokenHash: hash, Email: email})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &river.Job[SendSignInCodeArgs]{JobRow: &rivertype.JobRow{ID: 1, Attempt: 1}, Args: SendSignInCodeArgs{CodeID: id}}
+	}
+	appURL := &url.URL{Scheme: "http", Host: "localhost:8080"}
+	newWorker := func(mailer Mailer) *signInCodeWorker {
+		return &signInCodeWorker{queries: db.New(postgres.Worker), mail: mailer, secret: []byte(strings.Repeat("s", 32)), appURL: appURL, logger: slog.New(slog.DiscardHandler)}
+	}
+
+	tests := []struct {
+		name       string
+		email      string
+		mailErr    error
+		noMailer   bool
+		wantSent   int
+		wantCancel bool
+		wantRetry  bool
+	}{
+		{name: "an active person's address gets the code", email: "ana@example.com", wantSent: 1},
+		{name: "an unknown address gets nothing", email: "nobody@example.com"},
+		{name: "a server that cannot be reached is tried again", email: "ana@example.com", mailErr: &net.OpError{Op: "dial", Err: errors.New("connection refused")}, wantSent: 1, wantRetry: true},
+		{name: "a refused email is not tried again", email: "ana@example.com", mailErr: errors.New("550 mailbox unavailable"), wantSent: 1, wantCancel: true},
+		{name: "without email nothing can be sent", email: "ana@example.com", noMailer: true, wantCancel: true},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			mailer := &fakeMailer{err: test.mailErr}
+			worker := newWorker(mailer)
+			if test.noMailer {
+				worker = newWorker(nil)
+			}
+
+			err := worker.Work(ctx, newRequest(test.email))
+
+			var cancel *river.JobCancelError
+			switch {
+			case test.wantCancel:
+				if !errors.As(err, &cancel) {
+					t.Errorf("err = %v, want the job cancelled", err)
+				}
+			case test.wantRetry:
+				if err == nil || errors.As(err, &cancel) {
+					t.Errorf("err = %v, want an error River retries", err)
+				}
+			case err != nil:
+				t.Errorf("err = %v", err)
+			}
+			if err != nil && strings.Contains(err.Error(), "@") {
+				t.Errorf("the error River keeps names an address: %v", err)
+			}
+			if len(mailer.sent) != test.wantSent {
+				t.Errorf("sent %d emails, want %d", len(mailer.sent), test.wantSent)
+			}
+		})
 	}
 }

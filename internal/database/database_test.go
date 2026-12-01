@@ -125,21 +125,20 @@ func TestMigrate(t *testing.T) {
 	}
 }
 
-// River's job queue is a Go migration, which serve must count among the pending ones: a database migrated by
-// goose without it lacks River's tables.
+// River's job queue is a Go migration, which serve must count among the pending ones, also below the newest
+// migration applied: here goose's record of it is gone, as if it had never run.
 func TestCheckMigratedCountsRiversMigration(t *testing.T) {
 	t.Parallel()
 	db := databasetest.Start(t)
 
-	files, err := fs.Sub(migrationFiles, "migrations")
-	if err != nil {
+	if _, err := Migrate(t.Context(), db.Owner); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := migrate(t.Context(), db.Owner, files); err != nil {
+	if _, err := db.Owner.Exec(t.Context(), "DELETE FROM goose_db_version WHERE version_id = 7"); err != nil {
 		t.Fatal(err)
 	}
 
-	err = CheckMigrated(t.Context(), db.API)
+	err := CheckMigrated(t.Context(), db.API)
 	if err == nil || !strings.Contains(err.Error(), "have not been applied") {
 		t.Errorf("CheckMigrated without River's migration: err = %v, want \"have not been applied\"", err)
 	}
@@ -485,13 +484,16 @@ func TestRoles(t *testing.T) {
 			"begin_passkey_sign_in() app_auth EXECUTE",
 			"complete_setup() app_api EXECUTE",
 			"consume_login_link() app_api EXECUTE",
+			"create_email_code() app_api EXECUTE",
 			"create_setup_link() app_api EXECUTE",
 			"current_organization_id() app_api EXECUTE",
 			"current_person_id() app_api EXECUTE",
 			"current_person_id() app_worker EXECUTE",
+			"email_code_id() app_api EXECUTE",
 			"end_other_sessions() app_api EXECUTE",
 			"end_session() app_api EXECUTE",
 			"goose_db_version app_api SELECT",
+			"hit_rate_limit() app_api EXECUTE",
 			"organizations app_api SELECT",
 			"passkey_sign_in_keys app_auth SELECT",
 			"passkey_users app_api INSERT",
@@ -501,12 +503,19 @@ func TestRoles(t *testing.T) {
 			"passkeys app_api SELECT",
 			"passkeys.name app_api UPDATE",
 			"people app_api SELECT",
+			"prepare_email_code() app_worker EXECUTE",
 			"purge_expired_sign_ins() app_worker EXECUTE",
+			"rate_limit_wait() app_api EXECUTE",
+			"river_job app_api INSERT",
+			"river_job app_api SELECT",
 			"river_job app_worker DELETE",
 			"river_job app_worker INSERT",
 			"river_job app_worker SELECT",
 			"river_job app_worker UPDATE",
+			"river_job.kind app_api UPDATE",
+			"river_job_id_seq app_api USAGE",
 			"river_job_id_seq app_worker USAGE",
+			"river_job_state_in_bitmask() app_api EXECUTE",
 			"river_job_state_in_bitmask() app_worker EXECUTE",
 			"river_leader app_worker DELETE",
 			"river_leader app_worker INSERT",
@@ -516,6 +525,7 @@ func TestRoles(t *testing.T) {
 			"river_queue app_worker INSERT",
 			"river_queue app_worker SELECT",
 			"river_queue app_worker UPDATE",
+			"sign_in_with_email_code() app_api EXECUTE",
 			"start_passkey_session() app_auth EXECUTE",
 			"take_passkey_registration() app_api EXECUTE",
 			"take_passkey_sign_in() app_auth EXECUTE",

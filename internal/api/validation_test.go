@@ -61,3 +61,28 @@ func TestValidateSetup(t *testing.T) {
 		t.Error("validateSetup accepted a missing body")
 	}
 }
+
+func TestNormalizeCode(t *testing.T) {
+	tests := []struct {
+		typed string
+		want  string
+		ok    bool
+	}{
+		{typed: "482913", want: "482913", ok: true},
+		{typed: " 482 913 ", want: "482913", ok: true},
+		{typed: "482-913", want: "482913", ok: true},
+		{typed: "482\u2013913", want: "482913", ok: true},
+		{typed: "48291", ok: false},
+		{typed: "4829134", ok: false},
+		{typed: "48291a", ok: false},
+		{typed: "", ok: false},
+		{typed: "\uff14\uff18\uff12\uff19\uff11\uff13", ok: false},
+	}
+
+	for _, test := range tests {
+		got, ok := normalizeCode(test.typed)
+		if ok != test.ok || (ok && got != test.want) {
+			t.Errorf("normalizeCode(%q) = %q, %v; want %q, %v", test.typed, got, ok, test.want, test.ok)
+		}
+	}
+}

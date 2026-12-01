@@ -3,22 +3,37 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"time"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
+	"github.com/strla/performance-reviews/internal/auth"
 	"github.com/strla/performance-reviews/internal/database"
 	"github.com/strla/performance-reviews/internal/database/db"
+	"github.com/strla/performance-reviews/internal/mail"
 )
 
 const (
 	// maintenanceQueue holds jobs that keep the database tidy; one at a time is plenty.
 	maintenanceQueue = "maintenance"
+
+	// emailQueue holds the jobs that send email, a few at a time.
+	emailQueue = "email"
+
+	// emailAttempts bounds the tries at sending one sign-in code: River waits 1, 16, 81 and 256 seconds
+	// between them, so the last one comes about 6 minutes in, while the code still works.
+	emailAttempts = 5
+
+	// emailTimeout bounds one try at sending an email.
+	emailTimeout = 30 * time.Second
 
 	// purgeInterval is how often what can no longer sign anyone in is deleted.
 	purgeInterval = 15 * time.Minute
@@ -63,17 +78,96 @@ func (w *purgeWorker) Work(ctx context.Context, _ *river.Job[PurgeExpiredSignIns
 	return nil
 }
 
-// NewClient returns the client that works the app's jobs on pool, which must connect as app_worker. Start it
-// with a context that ends at shutdown: it then takes no more jobs, gives running ones ten seconds, and cancels
-// them after that; Stopped is closed once it has stopped.
-func NewClient(pool *pgxpool.Pool, logger *slog.Logger) (*Client, error) {
-	workers := river.NewWorkers()
-	river.AddWorker(workers, &purgeWorker{queries: db.New(pool), logger: logger})
+// Mailer sends email.
+type Mailer interface {
+	Send(ctx context.Context, message mail.Message) error
+}
 
-	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
-		Logger:  logger,
-		Schema:  database.JobQueueSchema,
-		Queues:  map[string]river.QueueConfig{maintenanceQueue: {MaxWorkers: 1}},
+// SendSignInCodeArgs is the job that emails a sign-in code. It holds only the request's id: River keeps a job's
+// arguments in plain text, and the code exists only in the job's memory and in the email.
+type SendSignInCodeArgs struct {
+	CodeID uuid.UUID `json:"code_id"`
+}
+
+// Kind names the job in River's tables.
+func (SendSignInCodeArgs) Kind() string { return "send_sign_in_code" }
+
+// InsertOpts puts the job on the email queue, and gives up when the code would have expired anyway.
+func (SendSignInCodeArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: emailQueue, MaxAttempts: emailAttempts}
+}
+
+type signInCodeWorker struct {
+	river.WorkerDefaults[SendSignInCodeArgs]
+	queries *db.Queries
+	mail    Mailer
+	secret  []byte
+	appURL  *url.URL
+	logger  *slog.Logger
+}
+
+func (w *signInCodeWorker) Timeout(*river.Job[SendSignInCodeArgs]) time.Duration { return emailTimeout }
+
+// Work makes a new code for each try, stores its HMAC, and emails it, if the request is still open and its
+// address is an active person's; otherwise it sends nothing, which the browser cannot tell apart. Errors keep
+// the address out of what River stores; the log has the details.
+func (w *signInCodeWorker) Work(ctx context.Context, job *river.Job[SendSignInCodeArgs]) error {
+	if w.mail == nil {
+		return river.JobCancel(errors.New("email is not set up"))
+	}
+
+	code := auth.NewSignInCode()
+	to, err := w.queries.PrepareEmailCode(ctx, db.PrepareEmailCodeParams{
+		ID:       job.Args.CodeID,
+		CodeHmac: auth.SignInCodeHMAC(w.secret, job.Args.CodeID, code),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("prepare the sign-in code: %w", err)
+	}
+
+	if err := w.mail.Send(ctx, mail.SignInCode(to, code, w.appURL)); err != nil {
+		w.logger.WarnContext(ctx, "sending a sign-in code failed", "job_id", job.ID, "attempt", job.Attempt, "error", err)
+		if mail.IsTemporary(err) {
+			return errors.New("the mail server could not be reached or refused the email for now")
+		}
+		return river.JobCancel(errors.New("the mail server refused the email"))
+	}
+
+	return nil
+}
+
+// Config is what the worker works with.
+type Config struct {
+	// Pool connects as app_worker.
+	Pool   *pgxpool.Pool
+	Logger *slog.Logger
+	// Mail sends email; nil when SMTP is not set up, and then no code is sent.
+	Mail Mailer
+	// Secret keys the HMACs of sign-in codes; see config.ParseAppSecret.
+	Secret []byte
+	// AppURL is the address the email tells people to sign in at.
+	AppURL *url.URL
+}
+
+// NewClient returns the client that works the app's jobs. Start it with a context that ends at shutdown: it
+// then takes no more jobs, gives running ones ten seconds, and cancels them after that; Stopped is closed once
+// it has stopped.
+func NewClient(config Config) (*Client, error) {
+	queries := db.New(config.Pool)
+	workers := river.NewWorkers()
+	river.AddWorker(workers, &purgeWorker{queries: queries, logger: config.Logger})
+	river.AddWorker(workers, &signInCodeWorker{queries: queries, mail: config.Mail, secret: config.Secret, appURL: config.AppURL, logger: config.Logger})
+
+	client, err := river.NewClient(riverpgxv5.New(config.Pool), &river.Config{
+		Logger: config.Logger,
+		Schema: database.JobQueueSchema,
+		Queues: map[string]river.QueueConfig{
+			maintenanceQueue: {MaxWorkers: 1},
+			emailQueue:       {MaxWorkers: 5},
+		},
 		Workers: workers,
 		PeriodicJobs: []*river.PeriodicJob{
 			river.NewPeriodicJob(river.PeriodicInterval(purgeInterval),
@@ -87,6 +181,17 @@ func NewClient(pool *pgxpool.Pool, logger *slog.Logger) (*Client, error) {
 	})
 	if err != nil {
 		return nil, fmt.Errorf("prepare the job worker: %w", err)
+	}
+
+	return client, nil
+}
+
+// NewInserter returns a client that only adds jobs, inside a transaction of the caller's, as the role that
+// transaction runs as; it works no jobs and needs no pool of its own.
+func NewInserter() (*Client, error) {
+	client, err := river.NewClient(riverpgxv5.New(nil), &river.Config{Schema: database.JobQueueSchema})
+	if err != nil {
+		return nil, fmt.Errorf("prepare the job inserter: %w", err)
 	}
 
 	return client, nil

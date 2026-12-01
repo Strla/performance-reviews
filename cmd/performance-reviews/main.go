@@ -25,6 +25,7 @@ import (
 	"github.com/strla/performance-reviews/internal/database/db"
 	"github.com/strla/performance-reviews/internal/httpserver"
 	"github.com/strla/performance-reviews/internal/jobs"
+	"github.com/strla/performance-reviews/internal/mail"
 	"github.com/strla/performance-reviews/web"
 )
 
@@ -35,7 +36,8 @@ Commands:
                             sessions of passkey sign-ins as the app_auth role (DATABASE_AUTH_URL), and
                             run background jobs as the app_worker role (DATABASE_WORKER_URL);
                             migrations must have run. While there is no organization, it logs a link
-                            that sets one up.
+                            that sets one up. With SMTP_HOST set (and APP_SECRET), it emails sign-in
+                            codes; TRUSTED_PROXIES names the reverse proxies in front of it.
   migrate                   run database migrations as the app_owner role (DATABASE_OWNER_URL) and exit
   admin setup-link          print a link that sets up the organization and its first admin
   admin login-link <email>  print a link that signs a person in and signs them out everywhere else,
@@ -154,6 +156,21 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		return err
 	}
 
+	trustedProxies, err := config.ParseTrustedProxies(cfg.TrustedProxies)
+	if err != nil {
+		return err
+	}
+
+	mailer, codeSecret, err := emailSetup(cfg, appURL, logger)
+	if err != nil {
+		return err
+	}
+
+	inserter, err := jobs.NewInserter()
+	if err != nil {
+		return err
+	}
+
 	store := database.NewStore(pool)
 	if err := logSetupLink(ctx, store, appURL, logger); err != nil {
 		return err
@@ -165,13 +182,16 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	}
 
 	handler, err := httpserver.New(httpserver.Config{
-		AppURL:   appURL,
-		Database: pool,
-		Store:    store,
-		Auth:     db.New(authPool),
-		Cookies:  auth.NewCookies(appURL),
-		Frontend: frontend,
-		Logger:   logger,
+		AppURL:          appURL,
+		Database:        pool,
+		Store:           store,
+		Auth:            db.New(authPool),
+		Cookies:         auth.NewCookies(appURL),
+		Jobs:            inserter,
+		EmailCodeSecret: codeSecret,
+		TrustedProxies:  trustedProxies,
+		Frontend:        frontend,
+		Logger:          logger,
 	})
 	if err != nil {
 		return err
@@ -193,7 +213,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		return fmt.Errorf("listen on %s: %w", cfg.ListenAddr, err)
 	}
 
-	worker, err := jobs.NewClient(workerPool, logger)
+	worker, err := jobs.NewClient(jobs.Config{Pool: workerPool, Logger: logger, Mail: mailer, Secret: codeSecret, AppURL: appURL})
 	if err != nil {
 		return errors.Join(err, listener.Close())
 	}
@@ -251,6 +271,32 @@ func stopJobs(ctx context.Context, worker *jobs.Client, logger *slog.Logger) err
 	defer cancel()
 
 	return errors.Join(err, worker.StopAndCancel(cancelCtx))
+}
+
+// emailSetup returns what sends email and keys the HMACs of sign-in codes. With no SMTP_HOST both are nil: the
+// app sends no email and offers no sign-in codes; passkeys and the admin's sign-in links still work.
+func emailSetup(cfg config.Config, appURL *url.URL, logger *slog.Logger) (jobs.Mailer, []byte, error) {
+	smtp, ok, err := cfg.SMTP()
+	if err != nil {
+		return nil, nil, err
+	}
+	if !ok {
+		logger.Info("email is not set up (no SMTP_HOST), so sign-in codes by email are off")
+		return nil, nil, nil
+	}
+
+	secret, err := config.ParseAppSecret(cfg.AppSecret)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	sender, err := mail.NewSender(smtp, appURL)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	logger.Info("sending email through SMTP", "host", smtp.Host, "port", smtp.Port, "security", smtp.Security, "from", smtp.From)
+	return sender, secret, nil
 }
 
 // logSetupLink logs a link that sets up the organization and its first admin, while there is none. Anyone

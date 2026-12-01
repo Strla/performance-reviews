@@ -75,6 +75,18 @@ func (e MeRole) Valid() bool {
 	}
 }
 
+// EmailCodeRequest defines model for EmailCodeRequest.
+type EmailCodeRequest struct {
+	// Email The address to send the code to, of at most 254 bytes in UTF-8.
+	Email string `json:"email"`
+}
+
+// EmailCodeSignIn defines model for EmailCodeSignIn.
+type EmailCodeSignIn struct {
+	// Code The code from the email; spaces and dashes in it are ignored.
+	Code string `json:"code"`
+}
+
 // EndedSessions defines model for EndedSessions.
 type EndedSessions struct {
 	// Ended How many sessions ended.
@@ -179,14 +191,26 @@ type Setup struct {
 	Token string `json:"token"`
 }
 
+// SignInMethods defines model for SignInMethods.
+type SignInMethods struct {
+	// EmailCode Whether codes by email work on this server.
+	EmailCode bool `json:"emailCode"`
+}
+
 // BadRequest An error, as problem details (RFC 9457).
 type BadRequest = Problem
 
 // CrossOrigin An error, as problem details (RFC 9457).
 type CrossOrigin = Problem
 
+// EmailSignInOff An error, as problem details (RFC 9457).
+type EmailSignInOff = Problem
+
 // NotFound An error, as problem details (RFC 9457).
 type NotFound = Problem
+
+// TooManyRequests An error, as problem details (RFC 9457).
+type TooManyRequests = Problem
 
 // Unauthorized An error, as problem details (RFC 9457).
 type Unauthorized = Problem
@@ -196,6 +220,12 @@ type UnexpectedError = Problem
 
 // sessionContextKey is the context key for session security scheme
 type sessionContextKey string
+
+// RequestEmailCodeJSONRequestBody defines body for RequestEmailCode for application/json ContentType.
+type RequestEmailCodeJSONRequestBody = EmailCodeRequest
+
+// SignInWithEmailCodeJSONRequestBody defines body for SignInWithEmailCode for application/json ContentType.
+type SignInWithEmailCodeJSONRequestBody = EmailCodeSignIn
 
 // SignInWithLinkJSONRequestBody defines body for SignInWithLink for application/json ContentType.
 type SignInWithLinkJSONRequestBody = LinkSignIn
@@ -214,9 +244,18 @@ type RenamePasskeyJSONRequestBody = PasskeyChange
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// RequestEmailCode Email a sign-in code
+	// (POST /api/auth/email-code)
+	RequestEmailCode(w http.ResponseWriter, r *http.Request)
+	// SignInWithEmailCode Sign in with an emailed code
+	// (POST /api/auth/email-code/sign-in)
+	SignInWithEmailCode(w http.ResponseWriter, r *http.Request)
 	// SignInWithLink Sign in with a sign-in link
 	// (POST /api/auth/link)
 	SignInWithLink(w http.ResponseWriter, r *http.Request)
+	// GetSignInMethods The ways to sign in that this server offers
+	// (GET /api/auth/methods)
+	GetSignInMethods(w http.ResponseWriter, r *http.Request)
 	// SignInWithPasskey Sign in with a passkey
 	// (POST /api/auth/passkey)
 	SignInWithPasskey(w http.ResponseWriter, r *http.Request)
@@ -264,11 +303,53 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc func(http.Handler) http.Handler
 
+// RequestEmailCode operation middleware
+func (siw *ServerInterfaceWrapper) RequestEmailCode(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RequestEmailCode(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SignInWithEmailCode operation middleware
+func (siw *ServerInterfaceWrapper) SignInWithEmailCode(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SignInWithEmailCode(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SignInWithLink operation middleware
 func (siw *ServerInterfaceWrapper) SignInWithLink(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SignInWithLink(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSignInMethods operation middleware
+func (siw *ServerInterfaceWrapper) GetSignInMethods(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSignInMethods(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -636,6 +717,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/auth/setup", wrapper.CompleteSetup)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/auth/link", wrapper.SignInWithLink)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/auth/sign-out", wrapper.SignOut)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/auth/methods", wrapper.GetSignInMethods)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/auth/email-code", wrapper.RequestEmailCode)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/auth/email-code/sign-in", wrapper.SignInWithEmailCode)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/auth/passkey/options", wrapper.StartPasskeySignIn)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/auth/passkey", wrapper.SignInWithPasskey)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/me", wrapper.GetMe)
@@ -653,7 +737,18 @@ type BadRequestApplicationProblemPlusJSONResponse Problem
 
 type CrossOriginApplicationProblemPlusJSONResponse Problem
 
+type EmailSignInOffApplicationProblemPlusJSONResponse Problem
+
 type NotFoundApplicationProblemPlusJSONResponse Problem
+
+type TooManyRequestsResponseHeaders struct {
+	RetryAfter *int
+}
+type TooManyRequestsApplicationProblemPlusJSONResponse struct {
+	Body Problem
+
+	Headers TooManyRequestsResponseHeaders
+}
 
 type UnauthorizedResponseHeaders struct {
 	SetCookie       *string
@@ -666,6 +761,258 @@ type UnauthorizedApplicationProblemPlusJSONResponse struct {
 }
 
 type UnexpectedErrorApplicationProblemPlusJSONResponse Problem
+
+type RequestEmailCodeRequestObject struct {
+	Body *RequestEmailCodeJSONRequestBody
+}
+
+type RequestEmailCodeResponseObject interface {
+	VisitRequestEmailCodeResponse(w http.ResponseWriter) error
+}
+
+type RequestEmailCode202ResponseHeaders struct {
+	SetCookie *string
+}
+
+type RequestEmailCode202Response struct {
+	Headers RequestEmailCode202ResponseHeaders
+}
+
+func (response RequestEmailCode202Response) VisitRequestEmailCodeResponse(w http.ResponseWriter) error {
+	if response.Headers.SetCookie != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Set-Cookie", *response.Headers.SetCookie, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Set-Cookie: %w", err)
+			}
+			w.Header().Set("Set-Cookie", v)
+		}
+	}
+	w.WriteHeader(202)
+	return nil
+}
+
+type RequestEmailCode400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response RequestEmailCode400ApplicationProblemPlusJSONResponse) VisitRequestEmailCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestEmailCode403ApplicationProblemPlusJSONResponse struct {
+	CrossOriginApplicationProblemPlusJSONResponse
+}
+
+func (response RequestEmailCode403ApplicationProblemPlusJSONResponse) VisitRequestEmailCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.CrossOriginApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestEmailCode429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response RequestEmailCode429ApplicationProblemPlusJSONResponse) VisitRequestEmailCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestEmailCode503ApplicationProblemPlusJSONResponse struct {
+	EmailSignInOffApplicationProblemPlusJSONResponse
+}
+
+func (response RequestEmailCode503ApplicationProblemPlusJSONResponse) VisitRequestEmailCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.EmailSignInOffApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestEmailCodedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RequestEmailCodedefaultApplicationProblemPlusJSONResponse) VisitRequestEmailCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignInWithEmailCodeRequestObject struct {
+	Body *SignInWithEmailCodeJSONRequestBody
+}
+
+type SignInWithEmailCodeResponseObject interface {
+	VisitSignInWithEmailCodeResponse(w http.ResponseWriter) error
+}
+
+type SignInWithEmailCode204ResponseHeaders struct {
+	SetCookie *string
+}
+
+type SignInWithEmailCode204Response struct {
+	Headers SignInWithEmailCode204ResponseHeaders
+}
+
+func (response SignInWithEmailCode204Response) VisitSignInWithEmailCodeResponse(w http.ResponseWriter) error {
+	if response.Headers.SetCookie != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Set-Cookie", *response.Headers.SetCookie, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Set-Cookie: %w", err)
+			}
+			w.Header().Set("Set-Cookie", v)
+		}
+	}
+	w.WriteHeader(204)
+	return nil
+}
+
+type SignInWithEmailCode400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response SignInWithEmailCode400ApplicationProblemPlusJSONResponse) VisitSignInWithEmailCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignInWithEmailCode403ApplicationProblemPlusJSONResponse Problem
+
+func (response SignInWithEmailCode403ApplicationProblemPlusJSONResponse) VisitSignInWithEmailCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignInWithEmailCode410ApplicationProblemPlusJSONResponse Problem
+
+func (response SignInWithEmailCode410ApplicationProblemPlusJSONResponse) VisitSignInWithEmailCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignInWithEmailCode429ApplicationProblemPlusJSONResponse struct {
+	TooManyRequestsApplicationProblemPlusJSONResponse
+}
+
+func (response SignInWithEmailCode429ApplicationProblemPlusJSONResponse) VisitSignInWithEmailCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignInWithEmailCode503ApplicationProblemPlusJSONResponse struct {
+	EmailSignInOffApplicationProblemPlusJSONResponse
+}
+
+func (response SignInWithEmailCode503ApplicationProblemPlusJSONResponse) VisitSignInWithEmailCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.EmailSignInOffApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignInWithEmailCodedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SignInWithEmailCodedefaultApplicationProblemPlusJSONResponse) VisitSignInWithEmailCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type SignInWithLinkRequestObject struct {
 	Body *SignInWithLinkJSONRequestBody
@@ -733,6 +1080,44 @@ type SignInWithLinkdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response SignInWithLinkdefaultApplicationProblemPlusJSONResponse) VisitSignInWithLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSignInMethodsRequestObject struct {
+}
+
+type GetSignInMethodsResponseObject interface {
+	VisitGetSignInMethodsResponse(w http.ResponseWriter) error
+}
+
+type GetSignInMethods200JSONResponse SignInMethods
+
+func (response GetSignInMethods200JSONResponse) VisitGetSignInMethodsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSignInMethodsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetSignInMethodsdefaultApplicationProblemPlusJSONResponse) VisitGetSignInMethodsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -1786,9 +2171,18 @@ func (response RenamePasskeydefaultApplicationProblemPlusJSONResponse) VisitRena
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// RequestEmailCode Email a sign-in code
+	// (POST /api/auth/email-code)
+	RequestEmailCode(ctx context.Context, request RequestEmailCodeRequestObject) (RequestEmailCodeResponseObject, error)
+	// SignInWithEmailCode Sign in with an emailed code
+	// (POST /api/auth/email-code/sign-in)
+	SignInWithEmailCode(ctx context.Context, request SignInWithEmailCodeRequestObject) (SignInWithEmailCodeResponseObject, error)
 	// SignInWithLink Sign in with a sign-in link
 	// (POST /api/auth/link)
 	SignInWithLink(ctx context.Context, request SignInWithLinkRequestObject) (SignInWithLinkResponseObject, error)
+	// GetSignInMethods The ways to sign in that this server offers
+	// (GET /api/auth/methods)
+	GetSignInMethods(ctx context.Context, request GetSignInMethodsRequestObject) (GetSignInMethodsResponseObject, error)
 	// SignInWithPasskey Sign in with a passkey
 	// (POST /api/auth/passkey)
 	SignInWithPasskey(ctx context.Context, request SignInWithPasskeyRequestObject) (SignInWithPasskeyResponseObject, error)
@@ -1869,6 +2263,68 @@ type strictHandler struct {
 	options     StrictHTTPServerOptions
 }
 
+// RequestEmailCode operation middleware
+func (sh *strictHandler) RequestEmailCode(w http.ResponseWriter, r *http.Request) {
+	var request RequestEmailCodeRequestObject
+
+	var body RequestEmailCodeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RequestEmailCode(ctx, request.(RequestEmailCodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RequestEmailCode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RequestEmailCodeResponseObject); ok {
+		if err := validResponse.VisitRequestEmailCodeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SignInWithEmailCode operation middleware
+func (sh *strictHandler) SignInWithEmailCode(w http.ResponseWriter, r *http.Request) {
+	var request SignInWithEmailCodeRequestObject
+
+	var body SignInWithEmailCodeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SignInWithEmailCode(ctx, request.(SignInWithEmailCodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SignInWithEmailCode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SignInWithEmailCodeResponseObject); ok {
+		if err := validResponse.VisitSignInWithEmailCodeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // SignInWithLink operation middleware
 func (sh *strictHandler) SignInWithLink(w http.ResponseWriter, r *http.Request) {
 	var request SignInWithLinkRequestObject
@@ -1893,6 +2349,30 @@ func (sh *strictHandler) SignInWithLink(w http.ResponseWriter, r *http.Request) 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SignInWithLinkResponseObject); ok {
 		if err := validResponse.VisitSignInWithLinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSignInMethods operation middleware
+func (sh *strictHandler) GetSignInMethods(w http.ResponseWriter, r *http.Request) {
+	var request GetSignInMethodsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSignInMethods(ctx, request.(GetSignInMethodsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSignInMethods")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSignInMethodsResponseObject); ok {
+		if err := validResponse.VisitGetSignInMethodsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

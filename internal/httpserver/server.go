@@ -7,13 +7,16 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 
 	"github.com/strla/performance-reviews/internal/api"
 	"github.com/strla/performance-reviews/internal/auth"
+	"github.com/strla/performance-reviews/internal/clientip"
 	"github.com/strla/performance-reviews/internal/database"
 	"github.com/strla/performance-reviews/internal/database/db"
+	"github.com/strla/performance-reviews/internal/jobs"
 	"github.com/strla/performance-reviews/internal/passkey"
 )
 
@@ -39,6 +42,12 @@ type Config struct {
 	Auth *db.Queries
 	// Cookies makes the session cookie for the address the app is served at.
 	Cookies auth.Cookies
+	// Jobs adds background jobs inside a request's transaction.
+	Jobs *jobs.Client
+	// EmailCodeSecret keys the HMACs of emailed sign-in codes; nil when the server sends no email.
+	EmailCodeSecret []byte
+	// TrustedProxies are the reverse proxies whose X-Forwarded-For tells a request's client address.
+	TrustedProxies []netip.Prefix
 	// Frontend is the built frontend.
 	Frontend fs.FS
 	// Logger receives the access log and the errors of requests.
@@ -64,12 +73,14 @@ func New(config Config) (http.Handler, error) {
 
 	apiMux := http.NewServeMux()
 	server := api.NewServer(api.Config{
-		Database: config.Database,
-		Store:    config.Store,
-		Auth:     config.Auth,
-		Passkeys: passkeys,
-		Cookies:  config.Cookies,
-		Logger:   logger,
+		Database:        config.Database,
+		Store:           config.Store,
+		Auth:            config.Auth,
+		Passkeys:        passkeys,
+		Cookies:         config.Cookies,
+		Jobs:            config.Jobs,
+		EmailCodeSecret: config.EmailCodeSecret,
+		Logger:          logger,
 	})
 	strictHandler := api.NewStrictHandlerWithOptions(server, nil, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  badRequestHandler(logger),
@@ -85,7 +96,7 @@ func New(config Config) (http.Handler, error) {
 	site.Handle("GET /", frontendHandler(config.Frontend))
 
 	root := http.NewServeMux()
-	root.Handle("/api/", crossOrigin(apiRoutes(apiMux)))
+	root.Handle("/api/", crossOrigin(withClientIP(clientip.NewResolver(config.TrustedProxies), apiRoutes(apiMux))))
 	root.Handle("/", site)
 
 	return withMiddleware(logger, config.AppURL.Scheme == "https", root), nil
@@ -115,6 +126,13 @@ func setSecurityHeaders(https bool, next http.Handler) http.Handler {
 		}
 
 		next.ServeHTTP(w, r)
+	})
+}
+
+// withClientIP puts each request's client address in its context, for limits per client.
+func withClientIP(resolver clientip.Resolver, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(clientip.With(r.Context(), resolver.Of(r))))
 	})
 }
 

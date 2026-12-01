@@ -31,6 +31,16 @@ services:
       DATABASE_URL: postgres://app_api:${APP_DB_API_PASSWORD}@db:5432/app?sslmode=disable
       DATABASE_AUTH_URL: postgres://app_auth:${APP_DB_AUTH_PASSWORD}@db:5432/app?sslmode=disable
       DATABASE_WORKER_URL: postgres://app_worker:${APP_DB_WORKER_PASSWORD}@db:5432/app?sslmode=disable
+      # Email, for sign-in codes: off while SMTP_HOST is empty. See .env.example.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_SECURITY: ${SMTP_SECURITY:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-}
+      APP_SECRET: ${APP_SECRET:-}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
     # Only this machine can connect: Docker's published ports bypass host firewalls such as ufw, and the
     # app speaks plain HTTP. Put a TLS reverse proxy in front to serve others (see the README).
     ports:
@@ -91,6 +101,22 @@ services:
     # The image stops Postgres with SIGINT, a fast shutdown that ends sessions and writes a checkpoint. Docker's
     # default 10 seconds can cut the checkpoint short, and the next start then has to recover.
     stop_grace_period: 60s
+
+  # Catches the app's email for development instead of delivering it, and shows it at http://localhost:8025.
+  # It runs only with the mail profile, which .env.example turns on with COMPOSE_PROFILES=mail. Its SMTP port is
+  # published too, for running the app outside compose.
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    profiles: [mail]
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      MP_MAX_MESSAGES: "500"
+      MP_DISABLE_VERSION_CHECK: "true"
+      MP_SMTP_DISABLE_RDNS: "true"
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+      - "127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025"
 
 volumes:
   db-data:
