@@ -1,29 +1,15 @@
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ana, problem } from '@/test/fake-api'
 import { meQueryKey, meQueryOptions, refreshSession, watchSession } from './session'
 
-const person = (id: string) => ({
-  id,
-  name: 'Ana Kovač',
-  email: 'ana@example.com',
-  role: 'admin',
-  organizationName: 'Example',
-})
-const ana = person('0193b0c4-8a9e-7c3e-9a51-6f2d1c0b9e11')
-const bo = person('0193b0c4-8a9e-7c3e-9a51-6f2d1c0b9e12')
+const bo = { ...ana, id: '0193b0c4-8a9e-7c3e-9a51-6f2d1c0b9e12' }
 
 // Answers GET /api/me with whoever `server.me` is.
 function serve(server: { me: unknown }) {
   vi.stubGlobal(
     'fetch',
-    vi.fn<typeof fetch>(async () =>
-      server.me
-        ? Response.json(server.me)
-        : new Response(JSON.stringify({ type: 'about:blank', title: 'Unauthorized', status: 401 }), {
-            status: 401,
-            headers: { 'Content-Type': 'application/problem+json' },
-          }),
-    ),
+    vi.fn<typeof fetch>(async () => (server.me ? Response.json(server.me) : problem(401, 'Unauthorized'))),
   )
 }
 

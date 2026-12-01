@@ -262,13 +262,15 @@ function Sidebar({
         )}
         {...props}
       >
-        <div
+        {/* Changed from shadcn: an aside, so what the sidebar holds sits in a landmark. */}
+        <aside
+          aria-label={t("sidebar.title")}
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
           className="flex size-full flex-col bg-sidebar group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:shadow-sm group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border"
         >
           {children}
-        </div>
+        </aside>
       </div>
     </div>
   )
@@ -279,11 +281,13 @@ function SidebarTrigger({
   onClick,
   ...props
 }: React.ComponentProps<typeof Button>) {
-  const { toggleSidebar } = useSidebar()
+  const { toggleSidebar, isMobile, open, openMobile } = useSidebar()
   const { t } = useTranslation()
 
   return (
     <Button
+      // Changed from shadcn: says whether the sidebar is open.
+      aria-expanded={isMobile ? openMobile : open}
       data-sidebar="trigger"
       data-slot="sidebar-trigger"
       variant="ghost"

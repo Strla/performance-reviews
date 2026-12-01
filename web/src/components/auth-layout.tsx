@@ -27,7 +27,9 @@ export function AuthLayout({
   return (
     <div className="flex min-h-svh flex-col items-center justify-center gap-6 bg-muted p-6 md:p-10">
       <div className="flex w-full max-w-sm flex-col gap-6">
-        <p className="self-center text-sm font-medium">{t('app.name')}</p>
+        <header className="self-center">
+          <p className="text-sm font-medium">{t('app.name')}</p>
+        </header>
         <main>
           <Card>
             <CardHeader>

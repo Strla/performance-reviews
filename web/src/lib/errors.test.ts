@@ -11,6 +11,8 @@ const apiError = (status?: number, info?: unknown) => Object.assign(new Error('r
 describe('errorMessage', () => {
   it.each([
     { name: 'a network failure', error: new TypeError('Failed to fetch'), want: 'errors.unreachable' },
+    { name: 'a network failure in Safari', error: new TypeError('Load failed'), want: 'errors.unreachable' },
+    { name: 'a bug, which is no network failure', error: new TypeError("Cannot read properties of undefined (reading 'id')"), want: 'errors.unknown' },
     { name: 'an unreadable answer', error: new SyntaxError('Unexpected token <'), want: 'errors.unknown' },
     { name: 'an answer that breaks the contract', error: new Error('Invalid input'), want: 'errors.unknown' },
   ])('chooses $want for $name', ({ error, want }) => {
@@ -57,5 +59,13 @@ describe('an error page from a proxy', () => {
 
     expect(statusOf(error)).toBe(502)
     expect(errorMessage(t, error)).toBe('errors.server')
+  })
+})
+
+describe('statusOf', () => {
+  it('reads the status of an error that wraps the API error as its cause', () => {
+    const wrapped = new Error('adding a passkey failed', { cause: apiError(401) })
+    expect(statusOf(wrapped)).toBe(401)
+    expect(statusOf(new Error('no cause'))).toBeUndefined()
   })
 })

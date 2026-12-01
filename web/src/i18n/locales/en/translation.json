@@ -131,7 +131,13 @@
       "delete": "Delete",
       "added": "Added “{{name}}”.",
       "renamed": "Renamed the passkey to “{{name}}”.",
-      "deleted": "Deleted “{{name}}”."
+      "deleted": "Deleted “{{name}}”.",
+      "devicesTitle": "Other devices",
+      "devicesBody": "Signed in on a device you no longer use, or lost one? Sign out everywhere but here.",
+      "signOutOthers": "Sign out of other devices",
+      "noOtherDevices": "You were not signed in on any other device.",
+      "signedOutOthers_one": "Signed out of {{count}} other device.",
+      "signedOutOthers_other": "Signed out of {{count}} other devices."
     },
     "rename": {
       "title": "Rename passkey",
@@ -142,7 +148,7 @@
     },
     "delete": {
       "title": "Delete “{{name}}”?",
-      "body": "You won't be able to sign in with this passkey any more. Your passkey manager keeps it until you remove it there.",
+      "body": "You won't be able to sign in with this passkey any more, and you will be signed out on your other devices. Your passkey manager keeps the passkey until you remove it there.",
       "lastWarning": "This is your only passkey. Without it, you'll need a sign-in link from an administrator to sign in.",
       "confirm": "Delete passkey",
       "cancel": "Cancel"

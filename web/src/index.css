@@ -160,6 +160,7 @@
     --color-inactive-foreground: var(--inactive-foreground);
     --color-inactive-subtle: var(--inactive-subtle);
     --color-inactive-subtle-foreground: var(--inactive-subtle-foreground);
+    --color-destructive-solid: var(--destructive-solid);
 }
 
 :root {
@@ -173,6 +174,9 @@
     --warning-subtle-foreground: oklch(0.473 0.137 46.201);
     --danger: oklch(0.577 0.245 27.325);
     --danger-foreground: oklch(1 0 0);
+    /* A solid red for destructive buttons with white text, in both themes: shadcn's dark destructive is a light
+       red, which white text on it would fail (2.9:1); this one gives 4.8:1. */
+    --destructive-solid: oklch(0.577 0.245 27.325);
     --danger-subtle: oklch(0.936 0.032 17.717);
     --danger-subtle-foreground: oklch(0.505 0.213 27.518);
     --highlight: oklch(0.541 0.281 293.009);
@@ -206,11 +210,17 @@
     --inactive-foreground: oklch(1 0 0);
     --inactive-subtle: oklch(0.269 0 0);
     --inactive-subtle-foreground: oklch(0.708 0 0);
+    --destructive-solid: oklch(0.577 0.245 27.325);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
+    }
+  /* Links show focus with the full ring colour (3.9:1 or more), as buttons and fields do; the half-strength
+     outline above stays under the 3:1 that WCAG 1.4.11 asks of a focus indicator. */
+  a:focus-visible {
+    @apply outline-2 outline-offset-2 outline-ring;
     }
   body {
     @apply bg-background text-foreground;

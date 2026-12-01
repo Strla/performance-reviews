@@ -1,0 +1,131 @@
+import axe from 'axe-core'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { page } from 'vitest/browser'
+import { seedPasskey, virtualAuthenticator } from '@/test/authenticator'
+import { ana, fakeApi } from '@/test/fake-api'
+import { canMakePasskeys, renderApp, resetBrowser } from '@/test/render-app'
+
+// The app's screens, checked with axe-core for WCAG 2.2 A and AA and axe's best practices, in both themes.
+// Colour contrast is among the checks, so a token change that drops below 4.5:1 fails here.
+
+const tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']
+
+// Waits for the dialogs' opening animations, then lists what axe finds wrong. An open menu sits at the end of
+// the page, outside the landmarks, as menus that open over a page do; axe's best-practice region rule, which
+// wants all content in landmarks, runs without it, and every other rule with it.
+async function violations() {
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  const all = await axe.run(document, { runOnly: { type: 'tag', values: tags }, rules: { region: { enabled: false } } })
+  const regions = await axe.run({ include: [['body']], exclude: [['[role="menu"]']] }, { runOnly: { type: 'rule', values: ['region'] } })
+
+  return [...all.violations, ...regions.violations].map(({ id, nodes }) => `${id}: ${nodes.map((node) => node.target.join(' ')).join(', ')}`)
+}
+
+beforeEach(() => {
+  canMakePasskeys(true)
+})
+
+afterEach(resetBrowser)
+
+describe.each(['light', 'dark'])('in the %s theme', (theme) => {
+  beforeEach(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark')
+  })
+
+  it('the sign-in page, also with an error', async () => {
+    fakeApi()
+    await virtualAuthenticator()
+    const { screen } = await renderApp('/sign-in')
+    expect(await violations()).toEqual([])
+
+    await screen.getByRole('button', { name: 'Sign in with a passkey' }).click()
+    await expect.element(screen.getByText("didn't finish", { exact: false })).toBeVisible()
+    expect(await violations()).toEqual([])
+  })
+
+  it('a sign-in link', async () => {
+    const api = fakeApi()
+    api.state.signInTokens.add('good')
+    const { screen } = await renderApp('/sign-in#token=good')
+    await expect.element(screen.getByRole('button', { name: 'Continue' })).toBeVisible()
+    expect(await violations()).toEqual([])
+  })
+
+  it('setup with its errors', async () => {
+    const api = fakeApi()
+    api.state.setupTokens.add('setup')
+    const { screen } = await renderApp('/setup#token=setup')
+    await screen.getByRole('button', { name: 'Create organization' }).click()
+    await expect.element(screen.getByLabelText('Organization name')).toHaveAttribute('aria-invalid', 'true')
+    expect(await violations()).toEqual([])
+  })
+
+  it('home and the account menu, also after a failed sign-out', async () => {
+    const api = fakeApi()
+    api.state.me = ana
+    api.state.signOutFails = true
+    const { screen } = await renderApp('/')
+    await expect.element(screen.getByRole('heading', { name: 'Welcome, Ana Kovač' })).toBeVisible()
+    expect(await violations()).toEqual([])
+
+    await screen.getByRole('button', { name: /Ana Kovač/ }).click()
+    expect(await violations()).toEqual([])
+
+    await screen.getByRole('menuitem', { name: 'Sign out' }).click()
+    await expect.element(screen.getByRole('menuitem', { name: /Signing out failed/ })).toBeVisible()
+    expect(await violations()).toEqual([])
+  })
+
+  it('the Security page and its menus and dialogs', async () => {
+    const api = fakeApi()
+    api.state.me = ana
+    await virtualAuthenticator()
+    await seedPasskey(api, { name: 'Laptop' })
+    const { screen } = await renderApp('/settings/security')
+    await expect.element(screen.getByRole('list', { name: 'Passkeys' })).toBeVisible()
+    expect(await violations()).toEqual([])
+
+    await screen.getByRole('button', { name: 'Actions for Laptop' }).click()
+    expect(await violations()).toEqual([])
+
+    await screen.getByRole('menuitem', { name: 'Rename' }).click()
+    const rename = screen.getByRole('dialog', { name: 'Rename passkey' })
+    await rename.getByLabelText('Name').clear()
+    await rename.getByRole('button', { name: 'Save' }).click()
+    await expect.element(rename.getByText('This field is required.')).toBeVisible()
+    expect(await violations()).toEqual([])
+
+    await rename.getByRole('button', { name: 'Cancel' }).click()
+    await expect.element(rename).not.toBeInTheDocument()
+    await screen.getByRole('button', { name: 'Actions for Laptop' }).click()
+    await screen.getByRole('menuitem', { name: 'Delete' }).click()
+    await expect.element(screen.getByRole('alertdialog')).toBeVisible()
+    expect(await violations()).toEqual([])
+  })
+
+  it('the step that suggests a passkey', async () => {
+    const api = fakeApi()
+    api.state.me = ana
+    const { screen } = await renderApp('/create-passkey')
+    await expect.element(screen.getByRole('heading', { name: 'Create a passkey' })).toBeVisible()
+    expect(await violations()).toEqual([])
+  })
+
+  it('the page for an unknown address', async () => {
+    const api = fakeApi()
+    api.state.me = ana
+    const { screen } = await renderApp('/nope')
+    await expect.element(screen.getByRole('heading', { name: 'Page not found' })).toBeVisible()
+    expect(await violations()).toEqual([])
+  })
+
+  it('the sidebar on a phone', async () => {
+    const api = fakeApi()
+    api.state.me = ana
+    await page.viewport(320, 640)
+    const { screen } = await renderApp('/settings/security')
+    await screen.getByRole('button', { name: 'Show or hide the sidebar' }).first().click()
+    await expect.element(screen.getByRole('dialog', { name: 'Navigation' })).toBeVisible()
+    expect(await violations()).toEqual([])
+  })
+})

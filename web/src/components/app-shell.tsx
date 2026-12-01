@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/sidebar'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { UserMenu } from '@/components/user-menu'
+import { firstLetter } from '@/lib/initials'
 import { meQueryOptions } from '@/lib/session'
 
 // The frame around every signed-in page: a sidebar that collapses to icons (a sheet on phones) with the
@@ -59,7 +60,7 @@ function AppSidebar() {
                 aria-hidden
                 className="flex aspect-square size-8 items-center justify-center rounded-md bg-primary text-sm font-semibold text-primary-foreground"
               >
-                {me?.organizationName.slice(0, 1).toUpperCase()}
+                {me && firstLetter(me.organizationName)}
               </span>
               <span className="grid flex-1 text-left text-sm leading-tight">
                 <span className="truncate font-medium">{me?.organizationName}</span>

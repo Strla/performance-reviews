@@ -1,32 +1,17 @@
-import { createMemoryHistory } from '@tanstack/react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
-import { render } from 'vitest-browser-react'
 import { getMe } from '@/api/gen/me/me.ts'
-import { App } from '@/App'
-import { createApp } from '@/create-app'
 import { meQueryKey } from '@/lib/session'
 import { ana, fakeApi } from '@/test/fake-api'
+import { canMakePasskeys, renderApp, resetBrowser } from '@/test/render-app'
 
-async function renderApp(path: string) {
-  const app = createApp({ history: createMemoryHistory({ initialEntries: [path] }) })
-  const screen = await render(<App app={app} />)
-  return { ...app, screen }
-}
-
-// These tests are about links, sessions and the shell. Chromium can always make a passkey (with a phone, if
-// nothing else), so signing in with a link would stop at the step that suggests one; passkeys.test.tsx
-// tests that step, and here the browser says it cannot.
+// These tests are about links, sessions and the shell. Signing in with a link would stop at the step that
+// suggests a passkey, which passkeys.test.tsx tests; here the browser says it cannot make one.
 beforeEach(() => {
-  vi.spyOn(PublicKeyCredential, 'getClientCapabilities').mockResolvedValue({ passkeyPlatformAuthenticator: false })
+  canMakePasskeys(false)
 })
 
-afterEach(async () => {
-  vi.unstubAllGlobals()
-  vi.restoreAllMocks()
-  localStorage.clear()
-  await page.viewport(1280, 800)
-})
+afterEach(resetBrowser)
 
 describe('signing in with a link', () => {
   it('sends a signed-out visitor to sign-in, with a way back', async () => {

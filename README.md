@@ -25,7 +25,7 @@ Self-hosted, open-source performance reviews, 1:1s, goals and feedback, installe
 - Setup and sign-in pages, and a signed-in shell with a sidebar, the account menu and light, dark or system themes; every string translatable, and status colours (on track, at risk, behind, recognition, inactive) as named theme tokens.
 - Row-level security on people and organizations. The database works out the current person from the session itself: the server passes the session's token hash, never a person's id, and the request role cannot read sessions or links, so injected SQL cannot pick whom to act as. It could still reuse the hash of the request it runs in, and a database that logs statements with their parameters records the hashes, so such logs need the same care as the database.
 - Security headers (strict Content-Security-Policy, nosniff, no referrer), read and write timeouts, body limits, JSON request logs.
-- Tests against a real Postgres in Docker, frontend tests in a real Chromium, end-to-end tests of setup, sign-out, link sign-in and passkeys (with Chromium's virtual authenticator) against the built image that fails on any console error or Content-Security-Policy violation, CI with the race detector, golangci-lint, govulncheck, actionlint, oxlint, `pnpm audit`, checks that generated code, `go.mod` and the versions across files agree, and a smoke test that builds the image, starts it with Postgres and loads the page. A weekly workflow audits every frontend dependency.
+- Tests against a real Postgres in Docker, frontend tests in a real Chromium with axe-core accessibility checks of every screen in both themes, end-to-end tests of setup, sign-out, link sign-in and passkeys (with Chromium's virtual authenticator) against the built image that fails on any console error or Content-Security-Policy violation, CI with the race detector, golangci-lint, govulncheck, actionlint, oxlint, `pnpm audit`, checks that generated code, `go.mod` and the versions across files agree, and a smoke test that builds the image, starts it with Postgres and loads the page. A weekly workflow audits every frontend dependency.
 
 ## Target architecture
 
@@ -200,7 +200,7 @@ The binary's commands are `migrate` (as `app_owner`), `serve` (as `app_api`, and
 - Every string the UI shows, screen-reader text included, comes from `web/src/i18n/locales/en/translation.json`; `t()` checks the keys at compile time.
 - Colours come from theme tokens in `web/src/index.css`, never from palette classes such as `bg-green-600`: shadcn's tokens, plus `link` for link text and `success`, `warning`, `danger`, `highlight` and `inactive` for statuses, each with a `-foreground`, `-subtle` and `-subtle-foreground` variant. Text pairs meet WCAG's 4.5:1 and focus rings 3:1 in both themes; a few of the preset's values were adjusted for that, marked in the file.
 - `web/src/components/ui` holds shadcn components, copied in and owned; changes to them are marked "Changed from shadcn".
-- `*.test.ts` files test plain functions in Node; `*.test.tsx` files render components and routes in Chromium, in StrictMode. `web/e2e` holds the end-to-end tests.
+- `*.test.ts` files test plain functions in Node; `*.test.tsx` files render components and routes in Chromium, in StrictMode, with the helpers in `web/src/test/`. `web/src/test/a11y.test.tsx` runs axe-core (WCAG 2.2 A and AA and axe's best practices) on every screen in both themes, so add new screens there. `web/e2e` holds the end-to-end tests.
 
 ## Project layout
 
