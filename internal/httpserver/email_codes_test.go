@@ -2,8 +2,10 @@ package httpserver
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -152,6 +154,25 @@ func TestEmailCodeSignIn(t *testing.T) {
 		t.Errorf("an email went to %q for an address that is no one's", message.To)
 	default:
 	}
+	// A wrong code tells nothing either: it is answered as for Ana's address.
+	wantProblem(t, "a wrong code for an unknown address", stranger.do(http.MethodPost, "/api/auth/email-code/sign-in", api.EmailCodeSignIn{Code: "000001"}, nil),
+		http.StatusForbidden, "not right")
+
+	// A client over its own limit cannot use up an address's limits. Behind a trusted proxy, each request names its
+	// client in X-Forwarded-For.
+	behindProxy := withEmail
+	behindProxy.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32"), netip.MustParsePrefix("::1/128")}
+	proxied := newTestServerWithConfig(t, behindProxy)
+	from := func(client string) map[string]string { return map[string]string{"X-Forwarded-For": client} }
+	attacker := newBrowser(t, proxied.URL)
+	for i := range 30 {
+		attacker.do(http.MethodPost, "/api/auth/email-code", api.EmailCodeRequest{Email: fmt.Sprintf("someone-%d@example.com", i)}, from("198.51.100.66"))
+	}
+	wantProblem(t, "the client's 31st request", attacker.do(http.MethodPost, "/api/auth/email-code", api.EmailCodeRequest{Email: "victim@example.com"}, from("198.51.100.66")),
+		http.StatusTooManyRequests, "Too many codes")
+	victim := newBrowser(t, proxied.URL)
+	wantStatus(t, "the address's own request after a blocked client's", victim.do(http.MethodPost, "/api/auth/email-code", api.EmailCodeRequest{Email: "victim@example.com"}, from("203.0.113.9")),
+		http.StatusAccepted)
 
 	// Without email, the server offers no codes. serve still passes the job inserter then, and only no secret.
 	withoutEmail := base

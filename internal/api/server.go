@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sync/atomic"
 	"time"
 	"uuid"
 
@@ -61,6 +62,24 @@ type Server struct {
 	emailCodeSecret []byte
 	singleSignOn    *oidc.Provider
 	logger          *slog.Logger
+
+	// passkeysBusy and singleSignOnBusy keep the warning that every open sign-in is taken from flooding the log.
+	passkeysBusy, singleSignOnBusy rareWarning
+}
+
+// rareWarning lets a warning be logged at most once a minute.
+type rareWarning struct {
+	last atomic.Int64
+}
+
+// allow reports whether the warning may be logged at now, and if so counts it as logged.
+func (w *rareWarning) allow(now time.Time) bool {
+	last := w.last.Load()
+	if last != 0 && now.Sub(time.Unix(0, last)) < time.Minute {
+		return false
+	}
+
+	return w.last.CompareAndSwap(last, now.UnixNano())
 }
 
 var _ StrictServerInterface = (*Server)(nil)

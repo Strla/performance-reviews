@@ -46,6 +46,8 @@ export function errorMessage(t: TFunction, error: unknown): string {
       return t('errors.unauthorized')
     case 403:
       return t('errors.forbidden')
+    case 429:
+      return t('errors.tooMany')
     default:
       return t('errors.unknown')
   }

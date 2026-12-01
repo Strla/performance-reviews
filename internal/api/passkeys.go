@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/strla/performance-reviews/internal/auth"
+	"github.com/strla/performance-reviews/internal/clientip"
 	"github.com/strla/performance-reviews/internal/database/db"
 	"github.com/strla/performance-reviews/internal/passkey"
 )
@@ -21,6 +23,11 @@ const (
 	// busyRetrySeconds is how long to wait when too many passkey sign-ins are open; the oldest expire within
 	// five minutes.
 	busyRetrySeconds = 60
+
+	// passkeyStartsPerClient is how many passkey sign-ins one client may start in 15 minutes. The sign-in page
+	// starts one when it opens and renews it every 4.5 minutes, so this leaves room for several tabs and retries,
+	// while one client can no longer use up the open sign-ins that everyone shares.
+	passkeyStartsPerClient = 60
 
 	defaultPasskeyName = "Passkey"
 
@@ -42,6 +49,26 @@ func (s *Server) StartPasskeySignIn(ctx context.Context, _ StartPasskeySignInReq
 		return nil, errPasskeysOff
 	}
 
+	var retryAfter int32
+	err := s.store.Anonymous(ctx, pgx.ReadWrite, func(q *db.Queries) error {
+		var err error
+		retryAfter, err = q.HitRateLimit(ctx, db.HitRateLimitParams{
+			LimitKey:      "passkey-starts:client:" + clientip.Key(clientip.From(ctx)),
+			WindowSeconds: clientWindowSeconds,
+			MaxHits:       passkeyStartsPerClient,
+		})
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("count a passkey sign-in start: %w", err)
+	}
+	if retryAfter > 0 {
+		return StartPasskeySignIn429ApplicationProblemPlusJSONResponse{TooManyRequestsApplicationProblemPlusJSONResponse{
+			Body:    problem(http.StatusTooManyRequests, "Too many passkey sign-ins were started. Try again later."),
+			Headers: TooManyRequestsResponseHeaders{RetryAfter: new(int(retryAfter))},
+		}}, nil
+	}
+
 	ceremony, err := s.passkeys.StartSignIn()
 	if err != nil {
 		return nil, err
@@ -56,7 +83,9 @@ func (s *Server) StartPasskeySignIn(ctx context.Context, _ StartPasskeySignInReq
 		SessionData:  ceremony.State,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		s.logger.WarnContext(ctx, "too many passkey sign-ins are open; refusing new ones until some expire")
+		if s.passkeysBusy.allow(time.Now()) {
+			s.logger.WarnContext(ctx, "too many passkey sign-ins are open; refusing new ones until some expire")
+		}
 		return StartPasskeySignIn503ApplicationProblemPlusJSONResponse{
 			Body:    problem(http.StatusServiceUnavailable, "Too many passkey sign-ins are in progress. Try again in a minute."),
 			Headers: StartPasskeySignIn503ResponseHeaders{RetryAfter: new(busyRetrySeconds)},

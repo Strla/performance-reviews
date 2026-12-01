@@ -24,6 +24,7 @@ describe('errorMessage', () => {
     { status: 401, want: 'errors.unauthorized' },
     { status: 403, want: 'errors.forbidden' },
     { status: 409, want: 'errors.unknown' },
+    { status: 429, want: 'errors.tooMany' },
     { status: 500, want: 'errors.server' },
     { status: 502, want: 'errors.server' },
   ])('chooses $want for status $status', ({ status, want }) => {

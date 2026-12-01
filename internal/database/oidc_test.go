@@ -81,10 +81,10 @@ func TestSingleSignOnAsAuth(t *testing.T) {
 		}
 	})
 
-	t.Run("no more than 1000 flows are open", func(t *testing.T) {
+	t.Run("no more than 10000 flows are open", func(t *testing.T) {
 		_, err := database.Owner.Exec(ctx, `
 			INSERT INTO oidc_flows (flow_hash, data)
-			SELECT sha256(('open ' || i)::bytea), '{}' FROM generate_series(1, 1000) AS i`)
+			SELECT sha256(('open ' || i)::bytea), '{}' FROM generate_series(1, 10000) AS i`)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -94,7 +94,7 @@ func TestSingleSignOnAsAuth(t *testing.T) {
 			return err
 		}
 		if err := begin(); !errors.Is(err, pgx.ErrNoRows) {
-			t.Errorf("flow 1001: err = %v, want no rows", err)
+			t.Errorf("flow 10001: err = %v, want no rows", err)
 		}
 
 		if _, err := database.Owner.Exec(ctx, "UPDATE oidc_flows SET expires_at = now() WHERE flow_hash = sha256('open 1')"); err != nil {

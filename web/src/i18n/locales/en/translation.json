@@ -121,6 +121,7 @@
     "badRequest": "The request was not valid.",
     "unauthorized": "You need to sign in.",
     "forbidden": "You are not allowed to do that.",
+    "tooMany": "Too many tries from here. Wait a few minutes and try again.",
     "server": "Something went wrong on the server. Try again later.",
     "unknown": "Something went wrong."
   },

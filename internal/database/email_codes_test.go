@@ -3,6 +3,7 @@ package database
 import (
 	"errors"
 	"testing"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 
@@ -57,6 +58,7 @@ func TestEmailCodes(t *testing.T) {
 	if _, err := database.Owner.Exec(ctx, "UPDATE people SET status = 'deactivated' WHERE id = $1", bo.ID); err != nil {
 		t.Fatal(err)
 	}
+	admin := createPerson(t, database.Owner, organizationID, "admin@example.com")
 
 	// request starts a sign-in for email, and stores hmac as the code's HMAC as the job would; it returns the
 	// cookie's token hash and whether the job would send the code.
@@ -74,10 +76,10 @@ func TestEmailCodes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if to != ana.Email {
-			t.Errorf("PrepareEmailCode sends to %q, want the stored %q", to, ana.Email)
+		if to != "" && to != ana.Email && to != admin.Email {
+			t.Errorf("PrepareEmailCode sends to %q, want a stored address", to)
 		}
-		return token, true
+		return token, to != ""
 	}
 	try := func(token, candidate, session, previous []byte) string {
 		t.Helper()
@@ -89,14 +91,18 @@ func TestEmailCodes(t *testing.T) {
 	}
 	right, wrong := newHash(), newHash()
 
-	t.Run("nothing is sent to an unknown or deactivated address", func(t *testing.T) {
-		for _, email := range []string{"nobody@example.com", "bo@example.com"} {
+	t.Run("nothing is sent to an unknown, deactivated or look-alike address, which answers a wrong code like any other", func(t *testing.T) {
+		// The database's locale folds the dotted İ into i; addresses are compared by their ASCII letters only.
+		for _, email := range []string{"nobody@example.com", "bo@example.com", "admİn@example.com"} {
 			token, sent := request(email, right)
 			if sent {
 				t.Errorf("%s: the job would send a code", email)
 			}
+			if got := try(token, wrong, newHash(), nil); got != "wrong" {
+				t.Errorf("%s: a wrong code = %q, want wrong, as for an address that has a person", email, got)
+			}
 			if got := try(token, right, newHash(), nil); got != "expired" {
-				t.Errorf("%s: trying a code = %q, want expired", email, got)
+				t.Errorf("%s: the right code = %q, want expired", email, got)
 			}
 		}
 	})
@@ -130,6 +136,26 @@ func TestEmailCodes(t *testing.T) {
 		}
 		if _, err := api.GetEmailCodeID(ctx, token); !errors.Is(err, pgx.ErrNoRows) {
 			t.Errorf("GetEmailCodeID of a used code: err = %v, want no rows", err)
+		}
+	})
+
+	t.Run("a code signs in the person it was sent to, even after the address moves to someone else", func(t *testing.T) {
+		token, sent := request("admin@example.com", right)
+		if !sent {
+			t.Fatal("no code would be sent to admin@example.com")
+		}
+		if _, err := database.Owner.Exec(ctx, "UPDATE people SET email = 'former-admin@example.com' WHERE id = $1", admin.ID); err != nil {
+			t.Fatal(err)
+		}
+		createPerson(t, database.Owner, organizationID, "admin@example.com")
+
+		session := newHash()
+		if got := try(token, right, session, nil); got != "signed-in" {
+			t.Fatalf("right code = %q", got)
+		}
+		var person uuid.UUID
+		if err := database.Owner.QueryRow(ctx, "SELECT person_id FROM sessions WHERE token_hash = $1", session).Scan(&person); err != nil || person != admin.ID {
+			t.Errorf("session for %v (%v), want the person the code was sent to, %v", person, err, admin.ID)
 		}
 	})
 
@@ -169,7 +195,7 @@ func TestEmailCodes(t *testing.T) {
 	t.Run("20 wrong codes a day lock the address, whatever the requests", func(t *testing.T) {
 		// Ana's address already has the 5 + 1 wrong codes of the subtests before, which share her address.
 		var failures int
-		if err := database.Owner.QueryRow(ctx, "SELECT coalesce(sum(hits), 0) FROM rate_limits WHERE key LIKE 'email-code-failures:%'").Scan(&failures); err != nil {
+		if err := database.Owner.QueryRow(ctx, "SELECT coalesce(sum(hits), 0) FROM rate_limits WHERE key = 'email-code-failures:' || encode(sha256('ana@example.com'), 'hex')").Scan(&failures); err != nil {
 			t.Fatal(err)
 		}
 		for failures < 20 {

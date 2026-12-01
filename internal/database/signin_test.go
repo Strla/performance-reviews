@@ -70,6 +70,38 @@ func TestSetup(t *testing.T) {
 		}
 	})
 
+	t.Run("a new setup link replaces the unused one before it", func(t *testing.T) {
+		older, _, err := createSetupLink()
+		if err != nil {
+			t.Fatal(err)
+		}
+		newer, _, err := createSetupLink()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var olderUsed, newerUsed bool
+		err = database.Owner.QueryRow(ctx, `
+			SELECT (SELECT used_at IS NOT NULL FROM one_time_links WHERE token_hash = $1),
+				(SELECT used_at IS NOT NULL FROM one_time_links WHERE token_hash = $2)`, older, newer).Scan(&olderUsed, &newerUsed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !olderUsed || newerUsed {
+			t.Errorf("older link used up %v, newer %v; want only the older one used up", olderUsed, newerUsed)
+		}
+	})
+
+	// insertSetupLink stores an unused setup link directly, as the owner, beside any other.
+	insertSetupLink := func() []byte {
+		t.Helper()
+		hash := newHash()
+		if _, err := database.Owner.Exec(ctx, "INSERT INTO one_time_links (token_hash, purpose, expires_at) VALUES ($1, 'setup', now() + interval '1 hour')", hash); err != nil {
+			t.Fatal(err)
+		}
+		return hash
+	}
+
 	t.Run("an unknown or expired link sets nothing up", func(t *testing.T) {
 		if _, _, err := completeSetup(newHash(), "ana@example.com"); !errors.Is(err, pgx.ErrNoRows) {
 			t.Errorf("unknown link: err = %v, want no rows", err)
@@ -109,14 +141,8 @@ func TestSetup(t *testing.T) {
 	var adminSession []byte
 
 	t.Run("a setup that runs while another commits loses", func(t *testing.T) {
-		first, _, err := createSetupLink()
-		if err != nil {
-			t.Fatal(err)
-		}
-		second, _, err := createSetupLink()
-		if err != nil {
-			t.Fatal(err)
-		}
+		// Two links that both work, as two links made before this rule could.
+		first, second := insertSetupLink(), insertSetupLink()
 
 		// The first setup creates the organization and holds its transaction open.
 		tx, err := database.API.Begin(ctx)
@@ -173,12 +199,7 @@ func TestSetup(t *testing.T) {
 			t.Errorf("new link: err = %v, want no rows", err)
 		}
 
-		var unused []byte
-		err := database.Owner.QueryRow(ctx, "SELECT token_hash FROM one_time_links WHERE purpose = 'setup' AND used_at IS NULL AND expires_at > now() LIMIT 1").Scan(&unused)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, _, err := completeSetup(unused, "bo@example.com"); !errors.Is(err, pgx.ErrNoRows) {
+		if _, _, err := completeSetup(insertSetupLink(), "bo@example.com"); !errors.Is(err, pgx.ErrNoRows) {
 			t.Errorf("unused link: err = %v, want no rows", err)
 		}
 	})

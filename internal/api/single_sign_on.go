@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/jackc/pgx/v5"
@@ -20,7 +21,7 @@ import (
 
 const (
 	// singleSignOnStartsPerClient is how many sign-ins one client may start in 15 minutes; with the database's
-	// cap of 1000 open sign-ins, it keeps one client from using them all up.
+	// cap of 10000 open sign-ins, it keeps one client from using them all up.
 	singleSignOnStartsPerClient = 30
 	// providerRetrySeconds is how long to wait after the identity provider could not be reached.
 	providerRetrySeconds = 10
@@ -118,7 +119,9 @@ func (s *Server) StartSingleSignOn(ctx context.Context, request StartSingleSignO
 	}
 	_, err = s.auth.BeginOIDCFlow(ctx, db.BeginOIDCFlowParams{FlowHash: auth.SingleSignOnHash(token, flow.State), Data: data})
 	if errors.Is(err, pgx.ErrNoRows) {
-		s.logger.WarnContext(ctx, "too many single sign-ins are open; refusing new ones until some expire")
+		if s.singleSignOnBusy.allow(time.Now()) {
+			s.logger.WarnContext(ctx, "too many single sign-ins are open; refusing new ones until some expire")
+		}
 		return StartSingleSignOn503ApplicationProblemPlusJSONResponse{SingleSignOnUnavailableApplicationProblemPlusJSONResponse{
 			Body:    problem(http.StatusServiceUnavailable, singleSignOnBusyDetail),
 			Headers: SingleSignOnUnavailableResponseHeaders{RetryAfter: new(busyRetrySeconds)},

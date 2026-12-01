@@ -332,7 +332,8 @@ paths:
       description: >-
         Returns the options to pass to navigator.credentials.get() (after
         PublicKeyCredential.parseRequestOptionsFromJSON) and sets a cookie that ties the sign-in to this browser
-        for 5 minutes. The browser lets the person pick any passkey they have for this app.
+        for 5 minutes. The browser lets the person pick any passkey they have for this app. One client may start
+        60 sign-ins in 15 minutes.
       tags:
         - passkeys
       security: []
@@ -350,6 +351,8 @@ paths:
                 $ref: "#/components/schemas/PasskeyOptions"
         "403":
           $ref: "#/components/responses/CrossOrigin"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "503":
           description: Too many passkey sign-ins are open; try again shortly
           headers:

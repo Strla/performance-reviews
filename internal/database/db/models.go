@@ -19,6 +19,7 @@ type EmailCode struct {
 	CreatedAt time.Time
 	ExpiresAt time.Time
 	UsedAt    *time.Time
+	PersonID  *uuid.UUID
 }
 
 type OidcFlow struct {
