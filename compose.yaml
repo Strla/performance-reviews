@@ -18,11 +18,10 @@ services:
   app:
     # `make e2e` builds its own image, so a branch under test never replaces the image this stack runs.
     image: ${APP_IMAGE:-performance-reviews:local}
+    # The Dockerfile pins its base images by digest; Go's and Debian's security fixes arrive as Dependabot's
+    # pull requests for newer digests.
     build:
       context: .
-      # Pull newer base images on every build: the binary is static, so Go's security fixes arrive only with
-      # a newer golang image, and the runtime image's with a newer distroless one.
-      pull: true
     restart: unless-stopped
     logging: *logging
     <<: *hardening
@@ -81,7 +80,8 @@ services:
         condition: service_healthy
 
   db:
-    image: postgres:19-alpine
+    # Images are pinned by digest, which Dependabot updates; the tests run the db and mailpit images named here.
+    image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
     restart: unless-stopped
     logging: *logging
     # The entrypoint starts as root to set file owners, then switches to the postgres user, so the database keeps
@@ -112,10 +112,11 @@ services:
   # It runs only with the mail profile, which .env.example turns on with COMPOSE_PROFILES=mail. Its SMTP port is
   # published too, for running the app outside compose.
   mailpit:
-    image: axllent/mailpit:v1.34.0
+    image: axllent/mailpit:v1.34.0@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
     profiles: [mail]
     restart: unless-stopped
     logging: *logging
+    security_opt: ["no-new-privileges:true"]
     environment:
       MP_MAX_MESSAGES: "500"
       MP_DISABLE_VERSION_CHECK: "true"
@@ -127,7 +128,7 @@ services:
   # An identity provider with test users, for the end-to-end tests of single sign-on: it runs only with the sso
   # profile. Its issuer is http://dex:15556/dex, so it listens on the port it publishes; see web/e2e/dex.yaml.
   dex:
-    image: ghcr.io/dexidp/dex:v2.46.1
+    image: ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
     profiles: [sso]
     command: ["dex", "serve", "/etc/dex/e2e.yaml"]
     logging: *logging

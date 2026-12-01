@@ -13,7 +13,16 @@ updates:
       - dependency-type: all
     cooldown:
       default-days: 7
+    # A module goes to the first group it matches. River's modules move together, and its updates can bring
+    # migrations and a new riverVersion; go-webauthn is still 0.x, where a minor version may break. Each comes in
+    # a pull request of its own.
     groups:
+      river:
+        patterns: ["github.com/riverqueue/*"]
+        update-types: [minor, patch]
+      webauthn:
+        patterns: ["github.com/go-webauthn/*"]
+        update-types: [minor, patch]
       go-dependencies:
         patterns: ["*"]
         update-types: [minor, patch]

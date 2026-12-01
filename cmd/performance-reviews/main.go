@@ -49,10 +49,14 @@ Commands:
                             sign a person out everywhere and remove their passkeys and single sign-on
                             links, for an account someone else took over; then send them a login-link
   healthcheck               exit 0 when the running server reports healthy
+  version                   print the version
 
 The admin commands run as the app_owner role (DATABASE_OWNER_URL) and need APP_URL. LOG_LEVEL is debug,
 info (the default), warn or error.
 `
+
+// version is the app's version, which the image build sets to the commit with -ldflags "-X main.version=…".
+var version = "dev"
 
 func main() {
 	var level slog.Level
@@ -100,6 +104,9 @@ func run(args []string, logger *slog.Logger) error {
 		return admin(ctx, cfg, args[1:])
 	case "healthcheck":
 		return healthcheck(ctx, cfg)
+	case "version":
+		fmt.Println(version)
+		return nil
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		return fmt.Errorf("unknown command %q", args[0])
@@ -249,7 +256,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	go func() {
 		serveErr <- server.Serve(listener)
 	}()
-	logger.Info("listening", "addr", listener.Addr().String())
+	logger.Info("listening", "addr", listener.Addr().String(), "version", version)
 
 	var serveFailed error
 	select {

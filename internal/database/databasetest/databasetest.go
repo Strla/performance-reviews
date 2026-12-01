@@ -30,10 +30,8 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
+	"go.yaml.in/yaml/v4"
 )
-
-// Image is the Postgres image the tests run; `make check-versions` keeps it equal to compose.yaml's.
-const Image = "postgres:19-alpine"
 
 // The database the bootstrap script sets up, and the one the shared server's own connection uses.
 const (
@@ -237,9 +235,14 @@ func startSharedServer(ctx context.Context) (*server, error) {
 // startContainer starts a Postgres server whose bootstrapped database the script set up, reachable only from this
 // machine, and returns the superuser's URL for that database. A container that fails to start is removed.
 func startContainer(ctx context.Context, script string) (*postgres.PostgresContainer, *url.URL, error) {
+	image, err := ComposeImage("db")
+	if err != nil {
+		return nil, nil, err
+	}
+
 	var errs []error
 	for attempt := 1; attempt <= startAttempts; attempt++ {
-		ctr, superuserURL, err := startContainerOnce(ctx, script)
+		ctr, superuserURL, err := startContainerOnce(ctx, image, script)
 		if err == nil {
 			return ctr, superuserURL, nil
 		}
@@ -252,8 +255,8 @@ func startContainer(ctx context.Context, script string) (*postgres.PostgresConta
 	return nil, nil, errors.Join(errs...)
 }
 
-func startContainerOnce(ctx context.Context, script string) (*postgres.PostgresContainer, *url.URL, error) {
-	ctr, err := postgres.Run(ctx, Image,
+func startContainerOnce(ctx context.Context, image, script string) (*postgres.PostgresContainer, *url.URL, error) {
+	ctr, err := postgres.Run(ctx, image,
 		postgres.WithDatabase(bootstrapped),
 		postgres.WithUsername("postgres"),
 		postgres.WithPassword("postgres"),
@@ -307,6 +310,53 @@ func bootstrapScript(t *testing.T) string {
 }
 
 func findBootstrapScript() (string, error) {
+	root, err := moduleRoot()
+	if err != nil {
+		return "", err
+	}
+
+	return filepath.Join(root, "deploy", "postgres", "bootstrap.sql"), nil
+}
+
+// ComposeImage returns the image that compose.yaml runs for service, such as db, so that tests run the image
+// that development runs, and that Dependabot updates there.
+func ComposeImage(service string) (string, error) {
+	root, err := moduleRoot()
+	if err != nil {
+		return "", err
+	}
+
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return "", err
+	}
+	content, err := dir.ReadFile("compose.yaml")
+	if closeErr := dir.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return "", err
+	}
+
+	var compose struct {
+		Services map[string]struct {
+			Image string `yaml:"image"`
+		} `yaml:"services"`
+	}
+	if err := yaml.Unmarshal(content, &compose); err != nil {
+		return "", fmt.Errorf("read compose.yaml: %w", err)
+	}
+
+	image := compose.Services[service].Image
+	if image == "" {
+		return "", fmt.Errorf("compose.yaml names no image for the %s service", service)
+	}
+
+	return image, nil
+}
+
+// moduleRoot finds the directory of go.mod from the directory of the package under test.
+func moduleRoot() (string, error) {
 	dir, err := os.Getwd()
 	if err != nil {
 		return "", err
@@ -314,7 +364,7 @@ func findBootstrapScript() (string, error) {
 
 	for {
 		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return filepath.Join(dir, "deploy", "postgres", "bootstrap.sql"), nil
+			return dir, nil
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return "", err
 		}
