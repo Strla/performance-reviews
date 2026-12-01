@@ -1,6 +1,6 @@
 import type { RouterHistory } from '@tanstack/react-router'
 import { createQueryClient } from '@/lib/query-client'
-import { forgetOtherQueries, forgetSession, meQueryKey, watchSession } from '@/lib/session'
+import { forgetOtherQueries, forgetSession, listenForSessionChanges, meQueryKey, watchSession } from '@/lib/session'
 import { createAppRouter } from '@/router'
 
 export type AppParts = ReturnType<typeof createApp>
@@ -25,6 +25,9 @@ export function createApp({ history }: { history?: RouterHistory } = {}) {
     forgetOtherQueries(queryClient)
     void router.invalidate()
   })
+
+  // Another tab signed in or out, which changes who this one acts for too.
+  listenForSessionChanges(queryClient)
 
   return { queryClient, router }
 }

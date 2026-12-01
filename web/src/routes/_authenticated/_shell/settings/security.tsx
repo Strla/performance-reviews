@@ -1,14 +1,15 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { EllipsisIcon, KeyRoundIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { EllipsisIcon, KeyRoundIcon, LogOutIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import { useRef, useState, type RefObject } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
+import { signOutOtherSessions } from '@/api/gen/me/me.ts'
 import { deletePasskey, getListPasskeysQueryKey, getListPasskeysQueryOptions, renamePasskey } from '@/api/gen/passkeys/passkeys.ts'
-import type { PasskeyOutput } from '@/api/gen/model'
+import { PasskeyChange, type PasskeyOutput } from '@/api/gen/model'
 import { FormError, FormField, FormLabel } from '@/components/form-field'
 import {
   AlertDialog,
@@ -36,12 +37,13 @@ const passkeysQuery = getListPasskeysQueryOptions()
 
 export const Route = createFileRoute('/_authenticated/_shell/settings/security')({
   head: pageTitle('passkeys.security.title'),
-  loader: ({ context }) => context.queryClient.ensureQueryData(passkeysQuery),
+  loader: ({ context }) => context.queryClient.query({ ...passkeysQuery, staleTime: 'static' }),
   component: SecurityPage,
 })
 
-// What the screen reader hears after a change that moves nothing on screen into focus.
-type Announcement = { key: 'added' | 'renamed' | 'deleted'; name: string }
+// What the screen reader hears after a change that moves nothing on screen into focus. Each announcement gets a
+// new `id`, so the same words, as after renaming twice to the same name, are read again.
+type Announcement = { text: string; id: number }
 
 // A dialog's passkey, and whether it is open: the passkey stays while the dialog animates closed. Each opening
 // gets a new `id`, so the dialog starts afresh, without the last opening's input or error.
@@ -56,9 +58,12 @@ function SecurityPage() {
   const [renaming, setRenaming] = useState<DialogState | null>(null)
   const [deleting, setDeleting] = useState<DialogState | null>(null)
   const [announcement, setAnnouncement] = useState<Announcement | null>(null)
+  const announce = (text: string) => setAnnouncement({ text, id: ++openings.current })
 
   const full = passkeys.length >= maxPasskeys
-  const addPasskey = () => add.mutate(undefined, { onSuccess: ({ name }) => setAnnouncement({ key: 'added', name }) })
+  const addPasskey = () => add.mutate(undefined, { onSuccess: ({ name }) => announce(t('passkeys.security.added', { name })) })
+  // A dialog closes only the opening it belongs to, also when its answer arrives after another one opened.
+  const closeIn = (id: number) => (current: DialogState | null) => (current?.id === id ? { ...current, open: false } : current)
 
   return (
     <div className="flex max-w-2xl flex-col gap-6">
@@ -73,7 +78,14 @@ function SecurityPage() {
             <p className="text-sm text-muted-foreground">{t('passkeys.security.passkeysBody')}</p>
           </div>
           {passkeysSupported() && (
-            <Button ref={addButton} variant="outline" onClick={addPasskey} disabled={add.isPending || full} focusableWhenDisabled>
+            <Button
+              ref={addButton}
+              variant="outline"
+              onClick={addPasskey}
+              disabled={add.isPending || full}
+              focusableWhenDisabled
+              aria-describedby={full ? 'passkeys-limit' : undefined}
+            >
               <PlusIcon aria-hidden />
               {t('passkeys.security.add')}
             </Button>
@@ -81,7 +93,11 @@ function SecurityPage() {
         </div>
 
         {!passkeysSupported() && <p className="text-sm text-muted-foreground">{t('passkeys.security.unsupported')}</p>}
-        {full && <p className="text-sm text-muted-foreground">{t('passkeys.errors.tooMany', { count: maxPasskeys })}</p>}
+        {full && (
+          <p id="passkeys-limit" className="text-sm text-muted-foreground">
+            {t('passkeys.errors.tooMany', { count: maxPasskeys })}
+          </p>
+        )}
         {add.problem && (
           <p role="alert" className="text-sm text-destructive">
             {add.problem}
@@ -113,9 +129,11 @@ function SecurityPage() {
         )}
 
         <p role="status" className="sr-only">
-          {announcement && t(`passkeys.security.${announcement.key}`, { name: announcement.name })}
+          {announcement && <span key={announcement.id}>{announcement.text}</span>}
         </p>
       </section>
+
+      <OtherDevices />
 
       {renaming && (
         <RenameDialog
@@ -123,8 +141,8 @@ function SecurityPage() {
           passkey={renaming.passkey}
           open={renaming.open}
           onClose={(renamed) => {
-            setRenaming({ ...renaming, open: false })
-            if (renamed) setAnnouncement({ key: 'renamed', name: renamed.name })
+            setRenaming(closeIn(renaming.id))
+            if (renamed) announce(t('passkeys.security.renamed', { name: renamed.name }))
           }}
         />
       )}
@@ -137,8 +155,8 @@ function SecurityPage() {
           // A deleted passkey's row and menu are gone; the Add button is the nearest thing to go back to.
           focusAfterDelete={addButton}
           onClose={(deleted) => {
-            setDeleting({ ...deleting, open: false })
-            if (deleted) setAnnouncement({ key: 'deleted', name: deleting.passkey.name })
+            setDeleting(closeIn(deleting.id))
+            if (deleted) announce(t('passkeys.security.deleted', { name: deleting.passkey.name }))
           }}
         />
       )}
@@ -155,7 +173,8 @@ function PasskeyRow({ passkey, onRename, onDelete }: { passkey: PasskeyOutput; o
         <KeyRoundIcon aria-hidden />
       </ItemMedia>
       <ItemContent>
-        <ItemTitle>{passkey.name}</ItemTitle>
+        {/* A name without spaces wraps anywhere rather than widen the page. */}
+        <ItemTitle className="min-w-0 wrap-anywhere">{passkey.name}</ItemTitle>
         {/* The dates wrap rather than end in "…" on a phone. */}
         <ItemDescription className="line-clamp-none">
           {t('passkeys.security.created', { date: new Date(passkey.createdAt) })} · {lastUsed(t, passkey.lastUsedAt)}
@@ -194,7 +213,8 @@ function lastUsed(t: TFunction, lastUsedAt: string | undefined) {
   return days > -7 ? t('passkeys.security.lastUsedRecently', { days: Math.min(days, 0) }) : t('passkeys.security.lastUsedOn', { date })
 }
 
-const RenameForm = z.object({ name: z.string().trim().min(1).max(100) })
+// The contract's rules for a name, after trimming spaces as the server does.
+const RenameForm = z.object({ name: z.string().trim().pipe(PasskeyChange.shape.name) })
 
 function RenameDialog({ passkey, open, onClose }: { passkey: PasskeyOutput; open: boolean; onClose: (renamed?: PasskeyOutput) => void }) {
   const { t } = useTranslation()
@@ -237,7 +257,7 @@ function RenameDialog({ passkey, open, onClose }: { passkey: PasskeyOutput; open
             </p>
           )}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onClose()}>
+            <Button type="button" variant="outline" onClick={() => onClose()} disabled={mutation.isPending}>
               {t('passkeys.rename.cancel')}
             </Button>
             <Button type="submit" disabled={mutation.isPending} focusableWhenDisabled>
@@ -265,9 +285,13 @@ function DeleteDialog({
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  // Set before the dialog closes: where focus goes is decided when it has finished closing, and the mutation's
+  // own state may not say it succeeded until the list has been fetched again.
+  const deleted = useRef(false)
   const mutation = useMutation({
     mutationFn: () => deletePasskey(passkey.id),
     onSuccess: async () => {
+      deleted.current = true
       queryClient.setQueryData<PasskeyOutput[]>(getListPasskeysQueryKey(), (list) => list?.filter(({ id }) => id !== passkey.id))
       onClose(true)
       await queryClient.invalidateQueries({ queryKey: getListPasskeysQueryKey() })
@@ -277,9 +301,9 @@ function DeleteDialog({
   return (
     // While the delete runs, Escape and Cancel do nothing: the dialog closes once the answer is in.
     <AlertDialog open={open} onOpenChange={(next) => !next && !mutation.isPending && onClose()}>
-      <AlertDialogContent finalFocus={() => (mutation.isSuccess ? focusAfterDelete.current : null)}>
+      <AlertDialogContent finalFocus={() => (deleted.current ? focusAfterDelete.current : null)}>
         <AlertDialogHeader>
-          <AlertDialogTitle>{t('passkeys.delete.title', { name: passkey.name })}</AlertDialogTitle>
+          <AlertDialogTitle className="wrap-anywhere">{t('passkeys.delete.title', { name: passkey.name })}</AlertDialogTitle>
           <AlertDialogDescription>{t('passkeys.delete.body')}</AlertDialogDescription>
           {last && <p className="text-sm font-medium text-warning-subtle-foreground">{t('passkeys.delete.lastWarning')}</p>}
         </AlertDialogHeader>
@@ -296,5 +320,39 @@ function DeleteDialog({
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+  )
+}
+
+// Signing out everywhere but here, as after losing a device whose passkey cannot be deleted from it.
+function OtherDevices() {
+  const { t } = useTranslation()
+  const mutation = useMutation({ mutationFn: () => signOutOtherSessions() })
+
+  return (
+    <section aria-labelledby="devices-heading" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <h2 id="devices-heading" className="text-base font-medium">
+            {t('passkeys.security.devicesTitle')}
+          </h2>
+          <p className="text-sm text-muted-foreground">{t('passkeys.security.devicesBody')}</p>
+        </div>
+        <Button variant="outline" onClick={() => mutation.mutate()} disabled={mutation.isPending} focusableWhenDisabled>
+          <LogOutIcon aria-hidden />
+          {t('passkeys.security.signOutOthers')}
+        </Button>
+      </div>
+      <p role="status" className="text-sm text-muted-foreground empty:hidden">
+        {mutation.isSuccess &&
+          (mutation.data.ended === 0
+            ? t('passkeys.security.noOtherDevices')
+            : t('passkeys.security.signedOutOthers', { count: mutation.data.ended }))}
+      </p>
+      {mutation.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          {errorMessage(t, mutation.error)}
+        </p>
+      )}
+    </section>
   )
 }

@@ -2,23 +2,12 @@
 import { onTestFinished } from 'vitest'
 import { cdp } from 'vitest/browser'
 import { ana, registrationOptions, type fakeApi } from '@/test/fake-api'
+import { virtualAuthenticatorOptions } from '@/test/virtual-authenticator-options'
 
-// Chromium's virtual WebAuthn authenticator, through the DevTools protocol: a platform authenticator with user
-// verification that keeps discoverable passkeys and answers at once, as if a person had touched it. It is
-// removed when the test ends.
+// Chromium's virtual WebAuthn authenticator, through the DevTools protocol; it is removed when the test ends.
 export async function virtualAuthenticator() {
   await cdp().send('WebAuthn.enable', { enableUI: false })
-  const { authenticatorId } = await cdp().send('WebAuthn.addVirtualAuthenticator', {
-    options: {
-      protocol: 'ctap2',
-      ctap2Version: 'ctap2_1',
-      transport: 'internal',
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  })
+  const { authenticatorId } = await cdp().send('WebAuthn.addVirtualAuthenticator', { options: virtualAuthenticatorOptions })
 
   onTestFinished(async () => {
     await cdp().send('WebAuthn.removeVirtualAuthenticator', { authenticatorId })

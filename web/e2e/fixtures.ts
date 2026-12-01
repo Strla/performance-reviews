@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { test as base, expect, type Page } from '@playwright/test'
+import { virtualAuthenticatorOptions } from '../src/test/virtual-authenticator-options.ts'
 
 // Every test fails if the page logs an error or a warning, throws, or breaks the Content-Security-Policy.
 // Chromium does not log CSP violations of inline styles and scripts to the console, so the page reports them.
@@ -55,24 +56,13 @@ export function adminLink(...args: string[]): string {
   return link
 }
 
-// Gives the page Chromium's virtual WebAuthn authenticator: a platform authenticator with user verification that
-// keeps discoverable passkeys and answers at once. With it, Chromium says it can make a passkey on every
+// Gives the page Chromium's virtual WebAuthn authenticator. With it, Chromium says it can make a passkey on every
 // platform; without it, headless Chromium says so on macOS but not on Linux, so the app's passkey step would
 // come and go with the machine the tests run on.
 export async function addVirtualAuthenticator(page: Page) {
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('WebAuthn.enable', { enableUI: false })
-  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: {
-      protocol: 'ctap2',
-      ctap2Version: 'ctap2_1',
-      transport: 'internal',
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  })
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: virtualAuthenticatorOptions })
 
   return {
     credentials: async () => (await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials,

@@ -1,32 +1,16 @@
-import { createMemoryHistory } from '@tanstack/react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { render } from 'vitest-browser-react'
-import { App } from '@/App'
-import { createApp } from '@/create-app'
 import { seedPasskey, virtualAuthenticator } from '@/test/authenticator'
 import { ana, fakeApi } from '@/test/fake-api'
-
-async function renderApp(path: string) {
-  const app = createApp({ history: createMemoryHistory({ initialEntries: [path] }) })
-  const screen = await render(<App app={app} />)
-  return { ...app, screen }
-}
-
-// Whether the browser says it can make a passkey here. Chromium always says yes, so each test decides.
-function canMakePasskeys(able: boolean) {
-  vi.spyOn(PublicKeyCredential, 'getClientCapabilities').mockResolvedValue({ passkeyPlatformAuthenticator: able })
-}
+import { canMakePasskeys, renderApp, resetBrowser } from '@/test/render-app'
 
 beforeEach(() => {
   canMakePasskeys(true)
 })
 
-afterEach(() => {
-  vi.unstubAllGlobals()
-  vi.restoreAllMocks()
-  localStorage.clear()
-})
+afterEach(resetBrowser)
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 describe('signing in with a passkey', () => {
   it('signs in with a passkey and goes on to where the person was going', async () => {
@@ -323,6 +307,190 @@ describe('the Security page', () => {
 
     await expect.element(screen.getByRole('heading', { name: 'Security', level: 1 })).toBeVisible()
     await expect.element(screen.getByRole('button', { name: 'Add a passkey' })).toBeVisible()
-    await page.viewport(1280, 800)
   })
 })
+
+describe('edge cases from the fourth review', () => {
+  it('moves focus to Add after deleting a passkey, also when the list loads slowly', async () => {
+    const api = fakeApi()
+    api.state.me = ana
+    await virtualAuthenticator()
+    await seedPasskey(api, { name: 'Laptop' })
+    await seedPasskey(api, { name: 'Phone' })
+    const { screen } = await renderApp('/settings/security')
+    await expect.element(screen.getByRole('list', { name: 'Passkeys' })).toBeVisible()
+
+    // The list fetched again after the delete answers late.
+    const answer = globalThis.fetch
+    let deleted = false
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (deleted && String(input) === '/api/me/passkeys' && (init?.method ?? 'GET') === 'GET') await wait(800)
+      if (init?.method === 'DELETE') deleted = true
+      return answer(input, init)
+    })
+
+    await screen.getByRole('button', { name: 'Actions for Phone' }).click()
+    await screen.getByRole('menuitem', { name: 'Delete' }).click()
+    const dialog = screen.getByRole('alertdialog')
+    await dialog.getByRole('button', { name: 'Delete passkey' }).click()
+
+    await expect.element(dialog).not.toBeInTheDocument()
+    await expect.element(screen.getByRole('button', { name: 'Add a passkey' })).toHaveFocus()
+  })
+
+  it('goes to sign-in when the session ended before creating a passkey on the step', async () => {
+    const api = fakeApi()
+    api.state.me = ana
+    const { screen, router } = await renderApp('/create-passkey')
+    await expect.element(screen.getByRole('heading', { name: 'Create a passkey' })).toBeVisible()
+
+    api.state.me = null
+    await screen.getByRole('button', { name: 'Create a passkey' }).click()
+
+    await expect.element(screen.getByText(/Ask an administrator for a sign-in link/)).toBeVisible()
+    expect(router.state.location.pathname).toBe('/sign-in')
+  })
+
+  it('wraps a long passkey name on a 320 px screen, in the list and in the delete dialog', async () => {
+    const api = fakeApi()
+    api.state.me = ana
+    await page.viewport(320, 640)
+    const long = `YubiKey-5C-NFC-serial-12345678-${'x'.repeat(60)}`
+    api.state.passkeys.push({ id: crypto.randomUUID(), name: long, synced: true, createdAt: new Date().toISOString(), credentialId: 'k1' })
+    const { screen } = await renderApp('/settings/security')
+    await expect.element(screen.getByRole('list', { name: 'Passkeys' })).toBeVisible()
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320)
+
+    await screen.getByRole('button', { name: `Actions for ${long}` }).click()
+    await screen.getByRole('menuitem', { name: 'Delete' }).click()
+    const dialog = screen.getByRole('alertdialog')
+    await expect.element(dialog).toBeVisible()
+    expect(dialog.element().getBoundingClientRect().right).toBeLessThanOrEqual(320)
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320)
+  })
+
+  it('announces renaming to the same name a second time', async () => {
+    const api = fakeApi()
+    api.state.me = ana
+    api.state.passkeys.push({ id: crypto.randomUUID(), name: 'Laptop', synced: true, createdAt: new Date().toISOString(), credentialId: 'k1' })
+    const { screen } = await renderApp('/settings/security')
+    const status = screen.getByRole('status').first()
+
+    const announcements: Node[] = []
+    for (let i = 0; i < 2; i++) {
+      await screen.getByRole('button', { name: /Actions for/ }).click()
+      await screen.getByRole('menuitem', { name: 'Rename' }).click()
+      const dialog = screen.getByRole('dialog', { name: 'Rename passkey' })
+      await dialog.getByLabelText('Name').fill('Work laptop')
+      await dialog.getByRole('button', { name: 'Save' }).click()
+      await expect.element(dialog).not.toBeInTheDocument()
+      await expect.element(status).toHaveTextContent('Renamed the passkey to “Work laptop”.')
+      announcements.push(status.element().firstChild as Node)
+    }
+
+    // A new node each time, which screen readers read again although the words are the same.
+    expect(announcements[1]).not.toBe(announcements[0])
+  })
+
+  it('says that deleting a passkey signs out the other devices, and signs them out on request', async () => {
+    const api = fakeApi()
+    api.state.me = ana
+    api.state.otherSessions = 2
+    await virtualAuthenticator()
+    await seedPasskey(api, { name: 'Laptop' })
+    const { screen } = await renderApp('/settings/security')
+
+    await screen.getByRole('button', { name: 'Actions for Laptop' }).click()
+    await screen.getByRole('menuitem', { name: 'Delete' }).click()
+    await expect.element(screen.getByRole('alertdialog')).toMatchTextContent('you will be signed out on your other devices')
+    await userEvent.keyboard('{Escape}')
+
+    await screen.getByRole('button', { name: 'Sign out of other devices' }).click()
+    await expect.element(screen.getByText('Signed out of 2 other devices.')).toBeVisible()
+    await screen.getByRole('button', { name: 'Sign out of other devices' }).click()
+    await expect.element(screen.getByText('You were not signed in on any other device.')).toBeVisible()
+  })
+
+  it('signs in with a passkey whose toJSON fails, as some password-manager extensions give', async () => {
+    const api = fakeApi()
+    await virtualAuthenticator()
+    const registered = await seedPasskey(api)
+    const { screen } = await renderApp('/sign-in')
+
+    // The extension's credential: the real one's members, on an object whose inherited toJSON() throws.
+    const get = navigator.credentials.get.bind(navigator.credentials)
+    vi.spyOn(navigator.credentials, 'get').mockImplementation(async (options) => {
+      const real = (await get(options)) as PublicKeyCredential
+      const copy = Object.create(PublicKeyCredential.prototype) as PublicKeyCredential
+      for (const name of ['id', 'rawId', 'type', 'response', 'authenticatorAttachment'] as const) {
+        Object.defineProperty(copy, name, { value: real[name] })
+      }
+      Object.defineProperty(copy, 'getClientExtensionResults', { value: () => real.getClientExtensionResults() })
+      expect(() => copy.toJSON()).toThrow(TypeError)
+      return copy
+    })
+
+    await screen.getByRole('button', { name: 'Sign in with a passkey' }).click()
+
+    await expect.element(screen.getByRole('heading', { name: 'Welcome, Ana Kovač' })).toBeVisible()
+    expect(api.requestsTo('POST', '/api/auth/passkey')[0]?.body).toMatchObject({
+      id: registered.id,
+      rawId: registered.id,
+      type: 'public-key',
+      response: { clientDataJSON: expect.any(String), authenticatorData: expect.any(String), signature: expect.any(String) },
+    })
+  })
+})
+
+describe('the session across tabs', () => {
+  it('shows who another tab signed in as', async () => {
+    const api = fakeApi()
+    api.state.me = ana
+    const { screen } = await renderApp('/')
+    await expect.element(screen.getByRole('heading', { name: 'Welcome, Ana Kovač' })).toBeVisible()
+
+    api.state.me = { ...ana, id: '0193b0c4-8a9e-7c3e-9a51-6f2d1c0b9e12', name: 'Bo Babić' }
+    const otherTab = new BroadcastChannel('performance-reviews:session')
+    otherTab.postMessage({ from: 'another tab' })
+    otherTab.close()
+
+    await expect.element(screen.getByRole('heading', { name: 'Welcome, Bo Babić' })).toBeVisible()
+  })
+
+  it('tells the other tabs about signing out', async () => {
+    const api = fakeApi()
+    api.state.me = ana
+    const { screen } = await renderApp('/')
+    const heard: unknown[] = []
+    const otherTab = new BroadcastChannel('performance-reviews:session')
+    otherTab.onmessage = (event) => heard.push(event.data)
+
+    await screen.getByRole('button', { name: /Ana Kovač/ }).click()
+    await screen.getByRole('menuitem', { name: 'Sign out' }).click()
+
+    await vi.waitUntil(() => heard.length > 0)
+    otherTab.close()
+    expect(heard).toEqual([{ from: expect.any(String) }])
+  })
+
+  it('keeps the account menu on a phone screen', async () => {
+    const api = fakeApi()
+    api.state.me = ana
+
+    for (const width of [320, 390]) {
+      await page.viewport(width, 800)
+      const { screen } = await renderApp('/')
+      await screen.getByRole('button', { name: 'Show or hide the sidebar' }).first().click()
+      await screen.getByRole('button', { name: /Ana Kovač/ }).click()
+      const menu = screen.getByRole('menu')
+      await expect.element(menu).toBeVisible()
+      await wait(300)
+
+      const { left, right } = menu.element().getBoundingClientRect()
+      expect(left).toBeGreaterThanOrEqual(0)
+      expect(right).toBeLessThanOrEqual(width)
+      screen.unmount()
+    }
+  })
+})
+

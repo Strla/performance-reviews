@@ -4,11 +4,30 @@ import { Problem } from '@/api/gen/model'
 // The generated client throws an Error with the HTTP status and the parsed body.
 type ApiError = Error & { info?: unknown; status?: number }
 
-export const statusOf = (error: unknown) => (error as ApiError | null)?.status
+// The HTTP status an error carries, also when it wraps the API's error as its cause, as a failed passkey
+// request does, so a 401 there still reaches the session-ended handler.
+export function statusOf(error: unknown): number | undefined {
+  const status = (error as ApiError | null)?.status
+  if (status !== undefined) {
+    return status
+  }
 
-// fetch rejects with a TypeError when the request never got an answer. Other errors without a status come
-// from the answer itself, such as a body that is not the JSON the contract describes.
-export const isNetworkError = (error: unknown) => error instanceof TypeError && statusOf(error) === undefined
+  return error instanceof Error && error.cause !== undefined ? statusOf(error.cause) : undefined
+}
+
+// The messages browsers give the TypeError that fetch rejects with when the request got no answer; the
+// is-network-error package (https://github.com/sindresorhus/is-network-error) keeps the same list. Any other
+// TypeError is a bug or an answer the client could not read, and must not read as "unreachable" or be retried.
+const networkErrorMessages = new Set([
+  'Failed to fetch', // Chrome and Edge
+  'network error', // Chrome
+  'NetworkError when attempting to fetch resource.', // Firefox
+  'Load failed', // Safari 17 and later
+  'The Internet connection appears to be offline.', // older Safari
+])
+
+export const isNetworkError = (error: unknown) =>
+  error instanceof TypeError && statusOf(error) === undefined && networkErrorMessages.has(error.message)
 
 // A message for the person, chosen by HTTP status. Problem details from the server are for developers, so
 // they go to the browser's debug log and are never shown: RFC 9457 says clients should not parse "detail".

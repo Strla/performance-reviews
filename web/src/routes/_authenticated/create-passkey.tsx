@@ -39,7 +39,7 @@ function CreatePasskeyStep() {
               <KeyRoundIcon aria-hidden />
             </ItemMedia>
             <ItemContent>
-              <ItemTitle>{add.data.name}</ItemTitle>
+              <ItemTitle className="min-w-0 wrap-anywhere">{add.data.name}</ItemTitle>
             </ItemContent>
           </Item>
           <Button onClick={goOn}>{t('passkeys.prompt.continue')}</Button>

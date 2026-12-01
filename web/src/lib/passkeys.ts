@@ -85,8 +85,56 @@ function toResponse(credential: Credential | null): PasskeyAssertion {
     throw new DOMException('The browser returned no passkey.', 'NotAllowedError')
   }
 
-  // A RegistrationResponseJSON or AuthenticationResponseJSON, which the contract describes as an open object.
-  return credential.toJSON() as unknown as PasskeyAssertion
+  return credentialToJSON(credential)
+}
+
+// A credential as WebAuthn Level 3's RegistrationResponseJSON or AuthenticationResponseJSON, which the contract
+// describes as an open object. Some password-manager extensions answer with credentials whose toJSON() throws
+// (1Password reported it in 2025), so those are encoded here instead, member by member.
+export function credentialToJSON(credential: PublicKeyCredential): PasskeyAssertion {
+  try {
+    return credential.toJSON() as unknown as PasskeyAssertion
+  } catch {
+    return encodeCredential(credential)
+  }
+}
+
+function encodeCredential(credential: PublicKeyCredential): PasskeyAssertion {
+  const response = credential.response
+  const encoded =
+    'attestationObject' in response
+      ? {
+          clientDataJSON: base64url(response.clientDataJSON),
+          attestationObject: base64url((response as AuthenticatorAttestationResponse).attestationObject),
+          transports: (response as AuthenticatorAttestationResponse).getTransports?.() ?? [],
+        }
+      : {
+          clientDataJSON: base64url(response.clientDataJSON),
+          authenticatorData: base64url((response as AuthenticatorAssertionResponse).authenticatorData),
+          signature: base64url((response as AuthenticatorAssertionResponse).signature),
+          ...((response as AuthenticatorAssertionResponse).userHandle && {
+            userHandle: base64url((response as AuthenticatorAssertionResponse).userHandle as ArrayBuffer),
+          }),
+        }
+
+  return {
+    id: credential.id,
+    rawId: base64url(credential.rawId),
+    type: credential.type,
+    response: encoded,
+    ...(credential.authenticatorAttachment && { authenticatorAttachment: credential.authenticatorAttachment }),
+    clientExtensionResults: credential.getClientExtensionResults(),
+  }
+}
+
+// Unpadded base64url, as WebAuthn's JSON uses.
+function base64url(buffer: ArrayBuffer): string {
+  let binary = ''
+  for (const byte of new Uint8Array(buffer)) {
+    binary += String.fromCharCode(byte)
+  }
+
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
 // What a passkey request was doing when it failed: signing in, starting to add a passkey, or finishing.

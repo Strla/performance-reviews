@@ -31,11 +31,47 @@ export function forgetSession(queryClient: QueryClient) {
   queryClient.setQueryData(meQueryKey, null)
 }
 
-// Asks the server who is signed in now, after a response that set the session cookie. The previous person's
-// data is forgotten first.
-export function refreshSession(queryClient: QueryClient) {
+// Asks the server who is signed in now, after a response that set the session cookie, and tells the app's other
+// tabs. The previous person's data is forgotten first.
+export async function refreshSession(queryClient: QueryClient) {
   forgetSession(queryClient)
-  return queryClient.query({ ...meQueryOptions, staleTime: 0 })
+  const me = await queryClient.query({ ...meQueryOptions, staleTime: 0 })
+  announceSessionChange()
+  return me
+}
+
+// The app's tabs share one session cookie, so signing in or out in one tab changes who the others act for.
+// They tell each other here, and each tab that hears it asks the server who is signed in now; watchSession then
+// takes it from there. A tab ignores what its own document sent.
+const sessionChannel = 'performance-reviews:session'
+const thisDocument = crypto.randomUUID()
+
+// Tells the app's other tabs that the session changed: someone signed in or out here.
+export function announceSessionChange() {
+  if (typeof BroadcastChannel === 'undefined') {
+    return
+  }
+
+  const channel = new BroadcastChannel(sessionChannel)
+  channel.postMessage({ from: thisDocument })
+  channel.close()
+}
+
+// Asks the server who is signed in whenever another tab says the session changed. Returns a function that stops
+// listening.
+export function listenForSessionChanges(queryClient: QueryClient): () => void {
+  if (typeof BroadcastChannel === 'undefined') {
+    return () => {}
+  }
+
+  const channel = new BroadcastChannel(sessionChannel)
+  channel.onmessage = (event: MessageEvent<{ from?: string }>) => {
+    if (event.data?.from !== thisDocument) {
+      void queryClient.refetchQueries({ queryKey: meQueryKey })
+    }
+  }
+
+  return () => channel.close()
 }
 
 // Calls onChange when fetching `me` finds that the person who was signed in no longer is: their session ended

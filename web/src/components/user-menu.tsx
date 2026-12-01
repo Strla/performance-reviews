@@ -16,8 +16,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { useSidebar } from '@/components/ui/sidebar'
 import { initials } from '@/lib/initials'
-import { forgetSession, meQueryOptions } from '@/lib/session'
+import { announceSessionChange, forgetSession, meQueryOptions } from '@/lib/session'
 import { setTheme, useTheme, type Theme } from '@/lib/theme'
 
 // The signed-in person's menu: who they are, their security settings, the theme and signing out. `trigger` is
@@ -26,12 +27,14 @@ export function UserMenu({ trigger, onNavigate }: { trigger: ReactElement; onNav
   const { t } = useTranslation()
   const { data: me } = useQuery(meQueryOptions)
   const theme = useTheme()
+  const { isMobile } = useSidebar()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const signOutMutation = useMutation({
     mutationFn: () => signOut(),
     onSuccess: async () => {
       forgetSession(queryClient)
+      announceSessionChange()
       await navigate({ to: '/sign-in', replace: true })
     },
   })
@@ -48,61 +51,69 @@ export function UserMenu({ trigger, onNavigate }: { trigger: ReactElement; onNav
   }
 
   return (
-    <DropdownMenu onOpenChange={onOpenChange}>
-      {/* The trigger's accessible name is the visible name and email, so voice control finds it by name. */}
-      <DropdownMenuTrigger render={trigger}>
-        <Avatar aria-hidden className="size-8 rounded-md">
-          <AvatarFallback className="rounded-md text-xs">{initials(me.name)}</AvatarFallback>
-        </Avatar>
-        <span className="grid flex-1 text-left text-sm leading-tight">
-          <span className="truncate font-medium">{me.name}</span>
-          <span className="truncate text-xs text-muted-foreground">{me.email}</span>
-        </span>
-        <ChevronsUpDownIcon className="ml-auto size-4" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent side="right" align="end" className="min-w-56">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel className="font-normal">
-            <span className="block truncate text-sm font-medium text-foreground">{me.name}</span>
-            <span className="block truncate text-xs">
-              {me.email} · {t(`account.role.${me.role}`)}
-            </span>
-          </DropdownMenuLabel>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem render={<Link to="/settings/security" onClick={onNavigate} />}>
-          <ShieldIcon />
-          {t('account.security')}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>{t('theme.label')}</DropdownMenuLabel>
-          <DropdownMenuRadioGroup value={theme} onValueChange={(value) => setTheme(value as Theme)}>
-            <DropdownMenuRadioItem value="light">
-              <SunIcon />
-              {t('theme.light')}
-            </DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="dark">
-              <MoonIcon />
-              {t('theme.dark')}
-            </DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="system">
-              <MonitorIcon />
-              {t('theme.system')}
-            </DropdownMenuRadioItem>
-          </DropdownMenuRadioGroup>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem closeOnClick={false} onClick={() => signOutMutation.mutate()} disabled={signOutMutation.isPending}>
-          <LogOutIcon />
-          {t('account.signOut')}
-        </DropdownMenuItem>
-        {signOutMutation.isError && (
-          <p role="alert" className="px-2 py-1.5 text-sm text-destructive">
-            {t('account.signOutFailed')}
-          </p>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu onOpenChange={onOpenChange}>
+        {/* The trigger's accessible name is the visible name and email, so voice control finds it by name. */}
+        <DropdownMenuTrigger render={trigger}>
+          <Avatar aria-hidden className="size-8 rounded-md">
+            <AvatarFallback className="rounded-md text-xs">{initials(me.name)}</AvatarFallback>
+          </Avatar>
+          <span className="grid flex-1 text-left text-sm leading-tight">
+            <span className="truncate font-medium">{me.name}</span>
+            <span className="truncate text-xs text-muted-foreground">{me.email}</span>
+          </span>
+          <ChevronsUpDownIcon className="ml-auto size-4" />
+        </DropdownMenuTrigger>
+        {/* Beside the sidebar on a wide screen; above the button in the phone's sheet, which fills the width. */}
+        <DropdownMenuContent side={isMobile ? 'top' : 'right'} align="end" className="min-w-56">
+          <DropdownMenuGroup>
+            <DropdownMenuLabel className="font-normal">
+              <span className="block truncate text-sm font-medium text-foreground">{me.name}</span>
+              <span className="block truncate text-xs">
+                {me.email} · {t(`account.role.${me.role}`)}
+              </span>
+            </DropdownMenuLabel>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem render={<Link to="/settings/security" onClick={onNavigate} />}>
+            <ShieldIcon />
+            {t('account.security')}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>{t('theme.label')}</DropdownMenuLabel>
+            <DropdownMenuRadioGroup value={theme} onValueChange={(value) => setTheme(value as Theme)}>
+              <DropdownMenuRadioItem value="light">
+                <SunIcon />
+                {t('theme.light')}
+              </DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="dark">
+                <MoonIcon />
+                {t('theme.dark')}
+              </DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="system">
+                <MonitorIcon />
+                {t('theme.system')}
+              </DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          {/* A failed sign-out says so in the item itself, which tries again: a menu may hold only menu items. */}
+          <DropdownMenuItem
+            closeOnClick={false}
+            onClick={() => signOutMutation.mutate()}
+            disabled={signOutMutation.isPending}
+            className={signOutMutation.isError ? 'text-destructive' : undefined}
+          >
+            <LogOutIcon />
+            {signOutMutation.isError ? t('account.signOutFailed') : t('account.signOut')}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {/* Outside the menu, so that screen readers hear the failure. */}
+      <p role="alert" className="sr-only">
+        {signOutMutation.isError && t('account.signOutFailed')}
+      </p>
+    </>
   )
 }

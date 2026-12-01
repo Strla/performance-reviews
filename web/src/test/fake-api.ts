@@ -9,7 +9,7 @@ export const ana: MeOutput = {
   organizationName: 'Example',
 }
 
-function problem(status: number, title: string) {
+export function problem(status: number, title: string) {
   return new Response(JSON.stringify({ type: 'about:blank', title, status }), {
     status,
     headers: { 'Content-Type': 'application/problem+json' },
@@ -34,6 +34,7 @@ export function fakeApi() {
     setupTokens: new Set<string>(),
     passkeys: [] as FakePasskey[],
     passkeySignInBusy: false,
+    otherSessions: 0,
     userHandle: randomId(32),
     requests: [] as { method: string; path: string; body: unknown }[],
   }
@@ -73,6 +74,12 @@ export function fakeApi() {
         if (!state.passkeys.some(({ credentialId }) => credentialId === id)) return problem(403, 'Forbidden')
         state.me = ana
         return new Response(null, { status: 204 })
+      }
+      case 'DELETE /api/me/other-sessions': {
+        if (!state.me) return problem(401, 'Unauthorized')
+        const ended = state.otherSessions
+        state.otherSessions = 0
+        return Response.json({ ended })
       }
       case 'GET /api/me/passkeys':
         if (!state.me) return problem(401, 'Unauthorized')
