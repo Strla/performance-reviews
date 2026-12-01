@@ -77,6 +77,159 @@ func (e MeRole) Valid() bool {
 	}
 }
 
+// Defines values for PeopleImportField.
+const (
+	PeopleImportFieldDepartment   PeopleImportField = "department"
+	PeopleImportFieldEmail        PeopleImportField = "email"
+	PeopleImportFieldJobTitle     PeopleImportField = "job_title"
+	PeopleImportFieldManagerEmail PeopleImportField = "manager_email"
+	PeopleImportFieldName         PeopleImportField = "name"
+	PeopleImportFieldRole         PeopleImportField = "role"
+)
+
+// Valid indicates whether the value is a known member of the PeopleImportField enum.
+func (e PeopleImportField) Valid() bool {
+	switch e {
+	case PeopleImportFieldDepartment:
+		return true
+	case PeopleImportFieldEmail:
+		return true
+	case PeopleImportFieldJobTitle:
+		return true
+	case PeopleImportFieldManagerEmail:
+		return true
+	case PeopleImportFieldName:
+		return true
+	case PeopleImportFieldRole:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PeopleImportIssueCode.
+const (
+	PeopleImportIssueCodeDuplicateColumn   PeopleImportIssueCode = "duplicate-column"
+	PeopleImportIssueCodeEmailDuplicate    PeopleImportIssueCode = "email-duplicate"
+	PeopleImportIssueCodeEmailInvalid      PeopleImportIssueCode = "email-invalid"
+	PeopleImportIssueCodeEmailMissing      PeopleImportIssueCode = "email-missing"
+	PeopleImportIssueCodeEmpty             PeopleImportIssueCode = "empty"
+	PeopleImportIssueCodeIgnoredColumns    PeopleImportIssueCode = "ignored-columns"
+	PeopleImportIssueCodeLastAdmin         PeopleImportIssueCode = "last-admin"
+	PeopleImportIssueCodeManagerInactive   PeopleImportIssueCode = "manager-inactive"
+	PeopleImportIssueCodeManagerInvalid    PeopleImportIssueCode = "manager-invalid"
+	PeopleImportIssueCodeManagerLoop       PeopleImportIssueCode = "manager-loop"
+	PeopleImportIssueCodeManagerSelf       PeopleImportIssueCode = "manager-self"
+	PeopleImportIssueCodeManagerUnknown    PeopleImportIssueCode = "manager-unknown"
+	PeopleImportIssueCodeMissingColumn     PeopleImportIssueCode = "missing-column"
+	PeopleImportIssueCodeNameMissing       PeopleImportIssueCode = "name-missing"
+	PeopleImportIssueCodeNameOfSomeoneElse PeopleImportIssueCode = "name-of-someone-else"
+	PeopleImportIssueCodeNewDepartment     PeopleImportIssueCode = "new-department"
+	PeopleImportIssueCodeNoHeader          PeopleImportIssueCode = "no-header"
+	PeopleImportIssueCodeNoPeople          PeopleImportIssueCode = "no-people"
+	PeopleImportIssueCodeNotReactivated    PeopleImportIssueCode = "not-reactivated"
+	PeopleImportIssueCodeNotUtf8           PeopleImportIssueCode = "not-utf8"
+	PeopleImportIssueCodeOwnAdminRole      PeopleImportIssueCode = "own-admin-role"
+	PeopleImportIssueCodeQuote             PeopleImportIssueCode = "quote"
+	PeopleImportIssueCodeRoleInvalid       PeopleImportIssueCode = "role-invalid"
+	PeopleImportIssueCodeTooLong           PeopleImportIssueCode = "too-long"
+	PeopleImportIssueCodeTooManyRows       PeopleImportIssueCode = "too-many-rows"
+	PeopleImportIssueCodeTooManyValues     PeopleImportIssueCode = "too-many-values"
+	PeopleImportIssueCodeUnreadable        PeopleImportIssueCode = "unreadable"
+	PeopleImportIssueCodeUtf16             PeopleImportIssueCode = "utf16"
+	PeopleImportIssueCodeWorkbook          PeopleImportIssueCode = "workbook"
+)
+
+// Valid indicates whether the value is a known member of the PeopleImportIssueCode enum.
+func (e PeopleImportIssueCode) Valid() bool {
+	switch e {
+	case PeopleImportIssueCodeDuplicateColumn:
+		return true
+	case PeopleImportIssueCodeEmailDuplicate:
+		return true
+	case PeopleImportIssueCodeEmailInvalid:
+		return true
+	case PeopleImportIssueCodeEmailMissing:
+		return true
+	case PeopleImportIssueCodeEmpty:
+		return true
+	case PeopleImportIssueCodeIgnoredColumns:
+		return true
+	case PeopleImportIssueCodeLastAdmin:
+		return true
+	case PeopleImportIssueCodeManagerInactive:
+		return true
+	case PeopleImportIssueCodeManagerInvalid:
+		return true
+	case PeopleImportIssueCodeManagerLoop:
+		return true
+	case PeopleImportIssueCodeManagerSelf:
+		return true
+	case PeopleImportIssueCodeManagerUnknown:
+		return true
+	case PeopleImportIssueCodeMissingColumn:
+		return true
+	case PeopleImportIssueCodeNameMissing:
+		return true
+	case PeopleImportIssueCodeNameOfSomeoneElse:
+		return true
+	case PeopleImportIssueCodeNewDepartment:
+		return true
+	case PeopleImportIssueCodeNoHeader:
+		return true
+	case PeopleImportIssueCodeNoPeople:
+		return true
+	case PeopleImportIssueCodeNotReactivated:
+		return true
+	case PeopleImportIssueCodeNotUtf8:
+		return true
+	case PeopleImportIssueCodeOwnAdminRole:
+		return true
+	case PeopleImportIssueCodeQuote:
+		return true
+	case PeopleImportIssueCodeRoleInvalid:
+		return true
+	case PeopleImportIssueCodeTooLong:
+		return true
+	case PeopleImportIssueCodeTooManyRows:
+		return true
+	case PeopleImportIssueCodeTooManyValues:
+		return true
+	case PeopleImportIssueCodeUnreadable:
+		return true
+	case PeopleImportIssueCodeUtf16:
+		return true
+	case PeopleImportIssueCodeWorkbook:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PeopleImportRowAction.
+const (
+	PeopleImportRowActionCreate    PeopleImportRowAction = "create"
+	PeopleImportRowActionError     PeopleImportRowAction = "error"
+	PeopleImportRowActionUnchanged PeopleImportRowAction = "unchanged"
+	PeopleImportRowActionUpdate    PeopleImportRowAction = "update"
+)
+
+// Valid indicates whether the value is a known member of the PeopleImportRowAction enum.
+func (e PeopleImportRowAction) Valid() bool {
+	switch e {
+	case PeopleImportRowActionCreate:
+		return true
+	case PeopleImportRowActionError:
+		return true
+	case PeopleImportRowActionUnchanged:
+		return true
+	case PeopleImportRowActionUpdate:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PersonRole.
 const (
 	PersonRoleAdmin  PersonRole = "admin"
@@ -139,6 +292,7 @@ const (
 	ProblemCodeManagerCycle    ProblemCode = "manager-cycle"
 	ProblemCodeManagerInactive ProblemCode = "manager-inactive"
 	ProblemCodeOwnAccount      ProblemCode = "own-account"
+	ProblemCodePlanChanged     ProblemCode = "plan-changed"
 	ProblemCodeSignInAgain     ProblemCode = "sign-in-again"
 	ProblemCodeStatusUnchanged ProblemCode = "status-unchanged"
 )
@@ -158,9 +312,65 @@ func (e ProblemCode) Valid() bool {
 		return true
 	case ProblemCodeOwnAccount:
 		return true
+	case ProblemCodePlanChanged:
+		return true
 	case ProblemCodeSignInAgain:
 		return true
 	case ProblemCodeStatusUnchanged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CsvDelimiter.
+const (
+	CsvDelimiterComma     CsvDelimiter = "comma"
+	CsvDelimiterSemicolon CsvDelimiter = "semicolon"
+)
+
+// Valid indicates whether the value is a known member of the CsvDelimiter enum.
+func (e CsvDelimiter) Valid() bool {
+	switch e {
+	case CsvDelimiterComma:
+		return true
+	case CsvDelimiterSemicolon:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ExportPeopleParamsDelimiter.
+const (
+	ExportPeopleParamsDelimiterComma     ExportPeopleParamsDelimiter = "comma"
+	ExportPeopleParamsDelimiterSemicolon ExportPeopleParamsDelimiter = "semicolon"
+)
+
+// Valid indicates whether the value is a known member of the ExportPeopleParamsDelimiter enum.
+func (e ExportPeopleParamsDelimiter) Valid() bool {
+	switch e {
+	case ExportPeopleParamsDelimiterComma:
+		return true
+	case ExportPeopleParamsDelimiterSemicolon:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetPeopleImportTemplateParamsDelimiter.
+const (
+	GetPeopleImportTemplateParamsDelimiterComma     GetPeopleImportTemplateParamsDelimiter = "comma"
+	GetPeopleImportTemplateParamsDelimiterSemicolon GetPeopleImportTemplateParamsDelimiter = "semicolon"
+)
+
+// Valid indicates whether the value is a known member of the GetPeopleImportTemplateParamsDelimiter enum.
+func (e GetPeopleImportTemplateParamsDelimiter) Valid() bool {
+	switch e {
+	case GetPeopleImportTemplateParamsDelimiterComma:
+		return true
+	case GetPeopleImportTemplateParamsDelimiterSemicolon:
 		return true
 	default:
 		return false
@@ -272,6 +482,87 @@ type PasskeyOptions struct {
 	PublicKey json.RawMessage `json:"publicKey"`
 }
 
+// PeopleImportChange defines model for PeopleImportChange.
+type PeopleImportChange struct {
+	Field PeopleImportField `json:"field"`
+
+	// From The value before, as the preview shows it (a name for a manager or a department); empty for none.
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// PeopleImportField defines model for PeopleImportField.
+type PeopleImportField string
+
+// PeopleImportFile defines model for PeopleImportFile.
+type PeopleImportFile struct {
+	// Csv The file's text.
+	Csv string `json:"csv"`
+
+	// PlanHash The planHash of the preview being applied; importing needs it.
+	PlanHash *string `json:"planHash,omitempty"`
+}
+
+// PeopleImportIssue Something wrong with the file or a row, or a warning. value is the value at fault or a name the sentence needs, lines the other lines involved, count a number such as a line or a limit.
+type PeopleImportIssue struct {
+	Code  PeopleImportIssueCode `json:"code"`
+	Count *int                  `json:"count,omitempty"`
+	Field *PeopleImportField    `json:"field,omitempty"`
+	Lines *[]int                `json:"lines,omitempty"`
+	Value *string               `json:"value,omitempty"`
+}
+
+// PeopleImportIssueCode defines model for PeopleImportIssue.Code.
+type PeopleImportIssueCode string
+
+// PeopleImportPreview defines model for PeopleImportPreview.
+type PeopleImportPreview struct {
+	// Delimiter The separator the file uses, such as "," or ";"; empty when the file could not be read.
+	Delimiter string `json:"delimiter"`
+
+	// NewDepartments The departments importing would create.
+	NewDepartments []string `json:"newDepartments"`
+	PlanHash       string   `json:"planHash"`
+
+	// Problems What stops the whole file; with any, there are no rows.
+	Problems []PeopleImportIssue `json:"problems"`
+	Rows     []PeopleImportRow   `json:"rows"`
+	Summary  PeopleImportSummary `json:"summary"`
+	Warnings []PeopleImportIssue `json:"warnings"`
+}
+
+// PeopleImportResult defines model for PeopleImportResult.
+type PeopleImportResult struct {
+	Created   int `json:"created"`
+	Unchanged int `json:"unchanged"`
+	Updated   int `json:"updated"`
+}
+
+// PeopleImportRow defines model for PeopleImportRow.
+type PeopleImportRow struct {
+	Action  PeopleImportRowAction `json:"action"`
+	Changes []PeopleImportChange  `json:"changes"`
+	Email   string                `json:"email"`
+
+	// Line The row's line in the file, the header being line 1.
+	Line     int                 `json:"line"`
+	Name     string              `json:"name"`
+	Problems []PeopleImportIssue `json:"problems"`
+	Warnings []PeopleImportIssue `json:"warnings"`
+}
+
+// PeopleImportRowAction defines model for PeopleImportRow.Action.
+type PeopleImportRowAction string
+
+// PeopleImportSummary defines model for PeopleImportSummary.
+type PeopleImportSummary struct {
+	Create    int `json:"create"`
+	Errors    int `json:"errors"`
+	Unchanged int `json:"unchanged"`
+	Update    int `json:"update"`
+	Warnings  int `json:"warnings"`
+}
+
 // Person defines model for Person.
 type Person struct {
 	// DeactivatedAt When the person was deactivated; left out while they are active.
@@ -315,7 +606,7 @@ type PersonChangeRole string
 
 // Problem An error, as problem details (RFC 9457).
 type Problem struct {
-	// Code Why, for the problems the app acts on. sign-in-again: the action changes how the person signs in and needs a sign-in from the last 10 minutes. email-taken: someone else has that email address. department-taken: a department with that name exists. manager-cycle: the manager reports, directly or further down, to the person. manager-inactive: the manager is deactivated. last-admin: the change would leave the organization without an active admin. own-account: admins cannot deactivate themselves. status-unchanged: the person is already deactivated, or already active.
+	// Code Why, for the problems the app acts on. sign-in-again: the action changes how the person signs in and needs a sign-in from the last 10 minutes. email-taken: someone else has that email address. department-taken: a department with that name exists. manager-cycle: the manager reports, directly or further down, to the person. manager-inactive: the manager is deactivated. last-admin: the change would leave the organization without an active admin. own-account: admins cannot deactivate themselves. status-unchanged: the person is already deactivated, or already active. plan-changed: importing the file would no longer do what its preview showed.
 	Code *ProblemCode `json:"code,omitempty"`
 
 	// Detail An explanation of this occurrence, meant to help the client correct the problem.
@@ -334,7 +625,7 @@ type Problem struct {
 	Type string `json:"type"`
 }
 
-// ProblemCode Why, for the problems the app acts on. sign-in-again: the action changes how the person signs in and needs a sign-in from the last 10 minutes. email-taken: someone else has that email address. department-taken: a department with that name exists. manager-cycle: the manager reports, directly or further down, to the person. manager-inactive: the manager is deactivated. last-admin: the change would leave the organization without an active admin. own-account: admins cannot deactivate themselves. status-unchanged: the person is already deactivated, or already active.
+// ProblemCode Why, for the problems the app acts on. sign-in-again: the action changes how the person signs in and needs a sign-in from the last 10 minutes. email-taken: someone else has that email address. department-taken: a department with that name exists. manager-cycle: the manager reports, directly or further down, to the person. manager-inactive: the manager is deactivated. last-admin: the change would leave the organization without an active admin. own-account: admins cannot deactivate themselves. status-unchanged: the person is already deactivated, or already active. plan-changed: importing the file would no longer do what its preview showed.
 type ProblemCode string
 
 // Setup defines model for Setup.
@@ -376,6 +667,9 @@ type SingleSignOnStart struct {
 	// Redirect The path on this site to go to after signing in; anything else counts as /.
 	Redirect *string `json:"redirect,omitempty"`
 }
+
+// CsvDelimiter defines model for CsvDelimiter.
+type CsvDelimiter string
 
 // BadRequest An error, as problem details (RFC 9457).
 type BadRequest = Problem
@@ -428,6 +722,24 @@ type FinishSingleSignOnParams struct {
 	Error *string `form:"error,omitempty" json:"error,omitempty"`
 }
 
+// ExportPeopleParams defines parameters for ExportPeople.
+type ExportPeopleParams struct {
+	// Delimiter What separates the values: a comma, or a semicolon, which Excel uses where a comma is the decimal separator, as in Croatia and Germany.
+	Delimiter *ExportPeopleParamsDelimiter `form:"delimiter,omitempty" json:"delimiter,omitempty"`
+}
+
+// ExportPeopleParamsDelimiter defines parameters for ExportPeople.
+type ExportPeopleParamsDelimiter string
+
+// GetPeopleImportTemplateParams defines parameters for GetPeopleImportTemplate.
+type GetPeopleImportTemplateParams struct {
+	// Delimiter What separates the values: a comma, or a semicolon, which Excel uses where a comma is the decimal separator, as in Croatia and Germany.
+	Delimiter *GetPeopleImportTemplateParamsDelimiter `form:"delimiter,omitempty" json:"delimiter,omitempty"`
+}
+
+// GetPeopleImportTemplateParamsDelimiter defines parameters for GetPeopleImportTemplate.
+type GetPeopleImportTemplateParamsDelimiter string
+
 // RequestEmailCodeJSONRequestBody defines body for RequestEmailCode for application/json ContentType.
 type RequestEmailCodeJSONRequestBody = EmailCodeRequest
 
@@ -460,6 +772,12 @@ type RenamePasskeyJSONRequestBody = PasskeyChange
 
 // AddPersonJSONRequestBody defines body for AddPerson for application/json ContentType.
 type AddPersonJSONRequestBody = PersonChange
+
+// ImportPeopleJSONRequestBody defines body for ImportPeople for application/json ContentType.
+type ImportPeopleJSONRequestBody = PeopleImportFile
+
+// PreviewPeopleImportJSONRequestBody defines body for PreviewPeopleImport for application/json ContentType.
+type PreviewPeopleImportJSONRequestBody = PeopleImportFile
 
 // UpdatePersonJSONRequestBody defines body for UpdatePerson for application/json ContentType.
 type UpdatePersonJSONRequestBody = PersonChange
@@ -541,6 +859,18 @@ type ServerInterface interface {
 	// AddPerson Add a person
 	// (POST /api/people)
 	AddPerson(w http.ResponseWriter, r *http.Request)
+	// ExportPeople Download the active people as a CSV file
+	// (GET /api/people/export)
+	ExportPeople(w http.ResponseWriter, r *http.Request, params ExportPeopleParams)
+	// ImportPeople Import a CSV file of people, as its preview showed
+	// (POST /api/people/import)
+	ImportPeople(w http.ResponseWriter, r *http.Request)
+	// PreviewPeopleImport Check a CSV file of people and say what importing it would do
+	// (POST /api/people/import/preview)
+	PreviewPeopleImport(w http.ResponseWriter, r *http.Request)
+	// GetPeopleImportTemplate Download the header row of a CSV file of people
+	// (GET /api/people/import/template)
+	GetPeopleImportTemplate(w http.ResponseWriter, r *http.Request, params GetPeopleImportTemplateParams)
 	// GetPerson Return one person
 	// (GET /api/people/{personId})
 	GetPerson(w http.ResponseWriter, r *http.Request, personId uuid.UUID)
@@ -1084,6 +1414,124 @@ func (siw *ServerInterfaceWrapper) AddPerson(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// ExportPeople operation middleware
+func (siw *ServerInterfaceWrapper) ExportPeople(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ExportPeopleParams
+
+	// ------------- Optional query parameter "delimiter" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "delimiter", r.URL.Query(), &params.Delimiter, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "delimiter"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "delimiter", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ExportPeople(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ImportPeople operation middleware
+func (siw *ServerInterfaceWrapper) ImportPeople(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ImportPeople(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PreviewPeopleImport operation middleware
+func (siw *ServerInterfaceWrapper) PreviewPeopleImport(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewPeopleImport(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPeopleImportTemplate operation middleware
+func (siw *ServerInterfaceWrapper) GetPeopleImportTemplate(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, SessionScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetPeopleImportTemplateParams
+
+	// ------------- Optional query parameter "delimiter" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "delimiter", r.URL.Query(), &params.Delimiter, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "delimiter"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "delimiter", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPeopleImportTemplate(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetPerson operation middleware
 func (siw *ServerInterfaceWrapper) GetPerson(w http.ResponseWriter, r *http.Request) {
 
@@ -1356,6 +1804,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/people/{personId}", wrapper.UpdatePerson)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/people/{personId}/deactivate", wrapper.DeactivatePerson)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/people/{personId}/reactivate", wrapper.ReactivatePerson)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/people/import/preview", wrapper.PreviewPeopleImport)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/people/import", wrapper.ImportPeople)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/people/import/template", wrapper.GetPeopleImportTemplate)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/people/export", wrapper.ExportPeople)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/departments", wrapper.ListDepartments)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/departments", wrapper.AddDepartment)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/departments/{departmentId}", wrapper.DeleteDepartment)
@@ -3655,6 +4107,434 @@ func (response AddPersondefaultApplicationProblemPlusJSONResponse) VisitAddPerso
 	return err
 }
 
+type ExportPeopleRequestObject struct {
+	Params ExportPeopleParams
+}
+
+type ExportPeopleResponseObject interface {
+	VisitExportPeopleResponse(w http.ResponseWriter) error
+}
+
+type ExportPeople200ResponseHeaders struct {
+	ContentDisposition *string
+}
+
+type ExportPeople200TextcsvResponse struct {
+	Body          io.Reader
+	Headers       ExportPeople200ResponseHeaders
+	ContentLength int64
+}
+
+func (response ExportPeople200TextcsvResponse) VisitExportPeopleResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/csv")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.ContentDisposition != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Disposition", *response.Headers.ContentDisposition, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Disposition: %w", err)
+			}
+			w.Header().Set("Content-Disposition", v)
+		}
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type ExportPeople401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ExportPeople401ApplicationProblemPlusJSONResponse) VisitExportPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.SetCookie != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Set-Cookie", *response.Headers.SetCookie, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Set-Cookie: %w", err)
+			}
+			w.Header().Set("Set-Cookie", v)
+		}
+	}
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExportPeople403ApplicationProblemPlusJSONResponse struct {
+	NotAdminApplicationProblemPlusJSONResponse
+}
+
+func (response ExportPeople403ApplicationProblemPlusJSONResponse) VisitExportPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotAdminApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExportPeopledefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ExportPeopledefaultApplicationProblemPlusJSONResponse) VisitExportPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportPeopleRequestObject struct {
+	Body *ImportPeopleJSONRequestBody
+}
+
+type ImportPeopleResponseObject interface {
+	VisitImportPeopleResponse(w http.ResponseWriter) error
+}
+
+type ImportPeople200JSONResponse PeopleImportResult
+
+func (response ImportPeople200JSONResponse) VisitImportPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportPeople400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ImportPeople400ApplicationProblemPlusJSONResponse) VisitImportPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportPeople401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ImportPeople401ApplicationProblemPlusJSONResponse) VisitImportPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.SetCookie != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Set-Cookie", *response.Headers.SetCookie, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Set-Cookie: %w", err)
+			}
+			w.Header().Set("Set-Cookie", v)
+		}
+	}
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportPeople403ApplicationProblemPlusJSONResponse struct {
+	NotAdminApplicationProblemPlusJSONResponse
+}
+
+func (response ImportPeople403ApplicationProblemPlusJSONResponse) VisitImportPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotAdminApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportPeople409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response ImportPeople409ApplicationProblemPlusJSONResponse) VisitImportPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportPeopledefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ImportPeopledefaultApplicationProblemPlusJSONResponse) VisitImportPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewPeopleImportRequestObject struct {
+	Body *PreviewPeopleImportJSONRequestBody
+}
+
+type PreviewPeopleImportResponseObject interface {
+	VisitPreviewPeopleImportResponse(w http.ResponseWriter) error
+}
+
+type PreviewPeopleImport200JSONResponse PeopleImportPreview
+
+func (response PreviewPeopleImport200JSONResponse) VisitPreviewPeopleImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewPeopleImport400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PreviewPeopleImport400ApplicationProblemPlusJSONResponse) VisitPreviewPeopleImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewPeopleImport401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response PreviewPeopleImport401ApplicationProblemPlusJSONResponse) VisitPreviewPeopleImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.SetCookie != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Set-Cookie", *response.Headers.SetCookie, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Set-Cookie: %w", err)
+			}
+			w.Header().Set("Set-Cookie", v)
+		}
+	}
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewPeopleImport403ApplicationProblemPlusJSONResponse struct {
+	NotAdminApplicationProblemPlusJSONResponse
+}
+
+func (response PreviewPeopleImport403ApplicationProblemPlusJSONResponse) VisitPreviewPeopleImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotAdminApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewPeopleImportdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response PreviewPeopleImportdefaultApplicationProblemPlusJSONResponse) VisitPreviewPeopleImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPeopleImportTemplateRequestObject struct {
+	Params GetPeopleImportTemplateParams
+}
+
+type GetPeopleImportTemplateResponseObject interface {
+	VisitGetPeopleImportTemplateResponse(w http.ResponseWriter) error
+}
+
+type GetPeopleImportTemplate200ResponseHeaders struct {
+	ContentDisposition *string
+}
+
+type GetPeopleImportTemplate200TextcsvResponse struct {
+	Body          io.Reader
+	Headers       GetPeopleImportTemplate200ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetPeopleImportTemplate200TextcsvResponse) VisitGetPeopleImportTemplateResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/csv")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.ContentDisposition != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Disposition", *response.Headers.ContentDisposition, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Disposition: %w", err)
+			}
+			w.Header().Set("Content-Disposition", v)
+		}
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetPeopleImportTemplate401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetPeopleImportTemplate401ApplicationProblemPlusJSONResponse) VisitGetPeopleImportTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.SetCookie != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Set-Cookie", *response.Headers.SetCookie, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Set-Cookie: %w", err)
+			}
+			w.Header().Set("Set-Cookie", v)
+		}
+	}
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPeopleImportTemplatedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetPeopleImportTemplatedefaultApplicationProblemPlusJSONResponse) VisitGetPeopleImportTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetPersonRequestObject struct {
 	PersonId uuid.UUID `json:"personId"`
 }
@@ -4215,6 +5095,18 @@ type StrictServerInterface interface {
 	// AddPerson Add a person
 	// (POST /api/people)
 	AddPerson(ctx context.Context, request AddPersonRequestObject) (AddPersonResponseObject, error)
+	// ExportPeople Download the active people as a CSV file
+	// (GET /api/people/export)
+	ExportPeople(ctx context.Context, request ExportPeopleRequestObject) (ExportPeopleResponseObject, error)
+	// ImportPeople Import a CSV file of people, as its preview showed
+	// (POST /api/people/import)
+	ImportPeople(ctx context.Context, request ImportPeopleRequestObject) (ImportPeopleResponseObject, error)
+	// PreviewPeopleImport Check a CSV file of people and say what importing it would do
+	// (POST /api/people/import/preview)
+	PreviewPeopleImport(ctx context.Context, request PreviewPeopleImportRequestObject) (PreviewPeopleImportResponseObject, error)
+	// GetPeopleImportTemplate Download the header row of a CSV file of people
+	// (GET /api/people/import/template)
+	GetPeopleImportTemplate(ctx context.Context, request GetPeopleImportTemplateRequestObject) (GetPeopleImportTemplateResponseObject, error)
 	// GetPerson Return one person
 	// (GET /api/people/{personId})
 	GetPerson(ctx context.Context, request GetPersonRequestObject) (GetPersonResponseObject, error)
@@ -4930,6 +5822,120 @@ func (sh *strictHandler) AddPerson(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AddPersonResponseObject); ok {
 		if err := validResponse.VisitAddPersonResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ExportPeople operation middleware
+func (sh *strictHandler) ExportPeople(w http.ResponseWriter, r *http.Request, params ExportPeopleParams) {
+	var request ExportPeopleRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ExportPeople(ctx, request.(ExportPeopleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ExportPeople")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ExportPeopleResponseObject); ok {
+		if err := validResponse.VisitExportPeopleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ImportPeople operation middleware
+func (sh *strictHandler) ImportPeople(w http.ResponseWriter, r *http.Request) {
+	var request ImportPeopleRequestObject
+
+	var body ImportPeopleJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ImportPeople(ctx, request.(ImportPeopleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ImportPeople")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ImportPeopleResponseObject); ok {
+		if err := validResponse.VisitImportPeopleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PreviewPeopleImport operation middleware
+func (sh *strictHandler) PreviewPeopleImport(w http.ResponseWriter, r *http.Request) {
+	var request PreviewPeopleImportRequestObject
+
+	var body PreviewPeopleImportJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PreviewPeopleImport(ctx, request.(PreviewPeopleImportRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewPeopleImport")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewPeopleImportResponseObject); ok {
+		if err := validResponse.VisitPreviewPeopleImportResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPeopleImportTemplate operation middleware
+func (sh *strictHandler) GetPeopleImportTemplate(w http.ResponseWriter, r *http.Request, params GetPeopleImportTemplateParams) {
+	var request GetPeopleImportTemplateRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPeopleImportTemplate(ctx, request.(GetPeopleImportTemplateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPeopleImportTemplate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPeopleImportTemplateResponseObject); ok {
+		if err := validResponse.VisitGetPeopleImportTemplateResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -1,5 +1,5 @@
 import { vi } from 'vitest'
-import type { MeOutput, PasskeyOutput, PersonChange, PersonOutput } from '@/api/gen/model'
+import type { MeOutput, PasskeyOutput, PeopleImportPreviewOutput, PeopleImportResultOutput, PersonChange, PersonOutput } from '@/api/gen/model'
 
 export const ana: MeOutput = {
   id: '0193b0c4-8a9e-7c3e-9a51-6f2d1c0b9e11',
@@ -50,6 +50,9 @@ export function fakeApi() {
     // shows them; peopleWith() adds her.
     people: [] as PersonOutput[],
     departments: [] as { id: string; name: string }[],
+    // What the import endpoints answer, in turn: previews, and for importing, a result or 'plan-changed'.
+    importPreviews: [] as PeopleImportPreviewOutput[],
+    importAnswers: [] as (PeopleImportResultOutput | 'plan-changed')[],
     userHandle: randomId(32),
     requests: [] as { method: string; path: string; body: unknown }[],
   }
@@ -91,6 +94,16 @@ export function fakeApi() {
       )
     }
     if (!admin && method !== 'GET') return problem(403, 'Forbidden')
+
+    if (method === 'POST' && path === '/api/people/import/preview') {
+      const preview = state.importPreviews.shift()
+      return preview ? Response.json(preview) : problem(500, 'Internal Server Error')
+    }
+    if (method === 'POST' && path === '/api/people/import') {
+      const answer = state.importAnswers.shift()
+      if (answer === 'plan-changed') return problem(409, 'Conflict', 'plan-changed')
+      return answer ? Response.json(answer) : problem(500, 'Internal Server Error')
+    }
 
     if (method === 'POST' && path === '/api/people') {
       const change = body as PersonChange

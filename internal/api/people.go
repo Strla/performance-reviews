@@ -116,6 +116,11 @@ func (s *Server) withActor(ctx context.Context, access pgx.TxAccessMode, fn func
 
 // recordEvent adds to the audit log, in the change's transaction, something the signed-in person did to subject.
 func recordEvent(ctx context.Context, q *db.Queries, action, subjectType string, subject uuid.UUID, details map[string]any) error {
+	return recordEventAbout(ctx, q, action, subjectType, &subject, details)
+}
+
+// recordEventAbout is recordEvent for a subject that may have no ID, such as the organization.
+func recordEventAbout(ctx context.Context, q *db.Queries, action, subjectType string, subject *uuid.UUID, details map[string]any) error {
 	if details == nil {
 		details = map[string]any{}
 	}
@@ -124,7 +129,7 @@ func recordEvent(ctx context.Context, q *db.Queries, action, subjectType string,
 		return err
 	}
 
-	params := db.RecordAuditEventParams{Action: action, SubjectType: subjectType, SubjectID: &subject, Details: encoded}
+	params := db.RecordAuditEventParams{Action: action, SubjectType: subjectType, SubjectID: subject, Details: encoded}
 	if addr := clientip.From(ctx); addr.IsValid() {
 		params.ClientIp = &addr
 	}

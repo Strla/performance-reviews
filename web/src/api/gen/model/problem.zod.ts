@@ -46,10 +46,11 @@ export const Problem = zod
         "last-admin",
         "own-account",
         "status-unchanged",
+        "plan-changed",
       ])
       .optional()
       .describe(
-        "Why, for the problems the app acts on. sign-in-again: the action changes how the person signs in and needs a sign-in from the last 10 minutes. email-taken: someone else has that email address. department-taken: a department with that name exists. manager-cycle: the manager reports, directly or further down, to the person. manager-inactive: the manager is deactivated. last-admin: the change would leave the organization without an active admin. own-account: admins cannot deactivate themselves. status-unchanged: the person is already deactivated, or already active.",
+        "Why, for the problems the app acts on. sign-in-again: the action changes how the person signs in and needs a sign-in from the last 10 minutes. email-taken: someone else has that email address. department-taken: a department with that name exists. manager-cycle: the manager reports, directly or further down, to the person. manager-inactive: the manager is deactivated. last-admin: the change would leave the organization without an active admin. own-account: admins cannot deactivate themselves. status-unchanged: the person is already deactivated, or already active. plan-changed: importing the file would no longer do what its preview showed.",
       ),
   })
   .describe("An error, as problem details (RFC 9457).");

@@ -308,6 +308,17 @@ func (q *Queries) ListPeople(ctx context.Context, withDeactivated bool) ([]ListP
 	return items, nil
 }
 
+const lockReportingLines = `-- name: LockReportingLines :exec
+SELECT lock_reporting_lines(current_organization_id())
+`
+
+// Takes the organization's lock on reporting lines, admins and who is active before a change made in several
+// statements, such as an import, so that it never waits for the lock while holding locks the holder needs.
+func (q *Queries) LockReportingLines(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockReportingLines)
+	return err
+}
+
 const moveDirectReports = `-- name: MoveDirectReports :many
 UPDATE people
 SET manager_id = $1, updated_at = now()
@@ -416,6 +427,49 @@ type SetManagerParams struct {
 func (q *Queries) SetManager(ctx context.Context, arg SetManagerParams) error {
 	_, err := q.db.Exec(ctx, setManager, arg.ManagerID, arg.ID)
 	return err
+}
+
+const updateImportedPeople = `-- name: UpdateImportedPeople :execrows
+UPDATE people AS p
+SET name = u.name,
+    title = nullif(u.title, ''),
+    department_id = nullif(u.department_id, '00000000-0000-0000-0000-000000000000'::uuid),
+    manager_id = nullif(u.manager_id, '00000000-0000-0000-0000-000000000000'::uuid),
+    role = u.role,
+    updated_at = now()
+FROM (
+    -- Set-returning functions in one SELECT list are read in step, row by row (PostgreSQL 10 and later).
+    SELECT unnest($1::uuid[]) AS id, unnest($2::text[]) AS name,
+        unnest($3::text[]) AS title, unnest($4::uuid[]) AS department_id,
+        unnest($5::uuid[]) AS manager_id, unnest($6::text[]) AS role
+) AS u
+WHERE p.id = u.id
+`
+
+type UpdateImportedPeopleParams struct {
+	Ids           []uuid.UUID
+	Names         []string
+	Titles        []string
+	DepartmentIds []uuid.UUID
+	ManagerIds    []uuid.UUID
+	Roles         []string
+}
+
+// Sets the details of many people in one statement, so that the triggers check and rebuild the reporting lines
+// once, on the final state. An empty title and the zero UUID stand for none: an array cannot hold nulls here.
+func (q *Queries) UpdateImportedPeople(ctx context.Context, arg UpdateImportedPeopleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateImportedPeople,
+		arg.Ids,
+		arg.Names,
+		arg.Titles,
+		arg.DepartmentIds,
+		arg.ManagerIds,
+		arg.Roles,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updatePerson = `-- name: UpdatePerson :one
