@@ -1,6 +1,7 @@
 package oidc
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -312,5 +313,28 @@ func TestProviderDown(t *testing.T) {
 	now = now.Add(retryDelay)
 	if _, err := p.Start(t.Context()); err != nil {
 		t.Errorf("start once the delay passed: %v", err)
+	}
+}
+
+// The first request to need the provider reads its document for everyone, so its cancellation must not count as
+// the provider being down.
+func TestCancelledFirstRequest(t *testing.T) {
+	fake := fakeprovider.New(t)
+	p := newProvider(t, fake, config.OIDCGeneric)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := p.Start(ctx); err != nil {
+		t.Errorf("start with a cancelled request: %v, want the provider read anyway", err)
+	}
+}
+
+func TestIssuerMismatchIsMisconfiguration(t *testing.T) {
+	fake := fakeprovider.New(t)
+	settings := config.OIDC{Issuer: fake.URL + "/", ClientID: fakeprovider.ClientID, ClientSecret: fakeprovider.ClientSecret, Kind: config.OIDCGeneric}
+	p := New(settings, appURL, nil)
+
+	if _, err := p.Start(t.Context()); !errors.Is(err, ErrMisconfigured) || errors.Is(err, ErrUnavailable) {
+		t.Errorf("an issuer with a slash the provider does not have: err = %v, want ErrMisconfigured", err)
 	}
 }

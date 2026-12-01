@@ -38,7 +38,7 @@ type Config struct {
 	Auth *db.Queries
 	// Passkeys runs the WebAuthn ceremonies; without it, the passkey operations fail.
 	Passkeys *passkey.RelyingParty
-	// Cookies makes the session, passkey and email-code cookies.
+	// Cookies makes the session, passkey, email-code and single sign-on cookies.
 	Cookies auth.Cookies
 	// Jobs adds background jobs inside a request's transaction; see jobs.NewInserter.
 	Jobs *jobs.Client

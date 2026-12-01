@@ -89,8 +89,8 @@ func validToken(token string) bool {
 	return err == nil && len(b) == 32
 }
 
-// Cookies makes the session cookie, and the cookie that ties a passkey sign-in to a browser, for the address
-// the app is served at.
+// Cookies makes the session cookie, and the cookies that tie passkey sign-ins, email codes and single sign-ons
+// to a browser, for the address the app is served at.
 type Cookies struct {
 	name             string
 	ceremonyName     string

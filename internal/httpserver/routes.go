@@ -11,7 +11,9 @@ const apiNotFoundDetail = "No API route matches this path."
 // 405 with the mux's own Allow header when the path exists for other methods, 404 otherwise.
 func apiRoutes(apiMux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if handler, pattern := apiMux.Handler(r); pattern == "" {
+		handler, pattern := apiMux.Handler(r)
+		recordPattern(r.Context(), pattern)
+		if pattern == "" {
 			probe := &headerProbe{header: http.Header{}}
 			handler.ServeHTTP(probe, r)
 

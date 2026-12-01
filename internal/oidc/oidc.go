@@ -32,6 +32,9 @@ var (
 	// ErrOutsideOrganization means the account does not belong to the organization's Google Workspace domain or
 	// Entra tenant.
 	ErrOutsideOrganization = errors.New("the account is not in the organization's domain or tenant")
+	// ErrMisconfigured means the provider answered, but not as OIDC_ISSUER says it should: its discovery document
+	// names another issuer. Asking again does not help; the setting needs fixing.
+	ErrMisconfigured = errors.New("the identity provider does not match OIDC_ISSUER")
 )
 
 const (
@@ -104,7 +107,13 @@ func (p *Provider) discover(ctx context.Context) (*discovered, error) {
 	}
 	p.lastAttempt = p.now()
 
-	found, err := p.read(gooidc.ClientContext(ctx, p.client))
+	// The first request to need the provider reads its document for everyone after it, so its cancellation must
+	// not count as the provider being down; the client's timeout still limits the reading.
+	found, err := p.read(gooidc.ClientContext(context.WithoutCancel(ctx), p.client))
+	if _, mismatch := errors.AsType[*gooidc.IssuerMismatchError](err); mismatch {
+		p.lastErr = fmt.Errorf("%w: %w", ErrMisconfigured, err)
+		return nil, p.lastErr
+	}
 	if err != nil {
 		p.lastErr = fmt.Errorf("%w: %w", ErrUnavailable, err)
 		return nil, p.lastErr

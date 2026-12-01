@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -63,4 +64,11 @@ func (s *Store) inTransaction(ctx context.Context, sessionHash string, access pg
 
 		return fn(tx)
 	})
+}
+
+// TouchSession checks the session with tokenHash, keeps it alive, and returns its person, or pgx.ErrNoRows when it
+// has ended. touch_session needs no setting local to a transaction, so it runs as a statement of its own: one
+// round trip instead of a transaction's four.
+func (s *Store) TouchSession(ctx context.Context, tokenHash []byte) (uuid.UUID, error) {
+	return s.queries.TouchSession(ctx, tokenHash)
 }

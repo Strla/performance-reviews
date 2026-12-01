@@ -12,7 +12,6 @@ import (
 	"github.com/strla/performance-reviews/internal/api"
 	"github.com/strla/performance-reviews/internal/auth"
 	"github.com/strla/performance-reviews/internal/database"
-	"github.com/strla/performance-reviews/internal/database/db"
 )
 
 // sessions passes the session cookie of each API operation to the handler as an auth.Session, the passkey
@@ -53,11 +52,8 @@ func sessions(store *database.Store, cookies auth.Cookies, logger *slog.Logger) 
 
 			session := auth.Session{TokenHash: auth.HashToken(token)}
 			if needsSession {
-				err := store.Anonymous(ctx, pgx.ReadWrite, func(q *db.Queries) error {
-					var err error
-					session.PersonID, err = q.TouchSession(ctx, session.TokenHash)
-					return err
-				})
+				var err error
+				session.PersonID, err = store.TouchSession(ctx, session.TokenHash)
 				if errors.Is(err, pgx.ErrNoRows) {
 					http.SetCookie(w, cookies.Removal())
 					w.Header().Set("WWW-Authenticate", api.SessionChallenge)

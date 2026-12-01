@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // logBuffer collects JSON log lines from server goroutines and is safe to read from the test.
@@ -290,5 +292,80 @@ func TestRequestBodyLimit(t *testing.T) {
 	}
 	if !response.Close {
 		t.Error("the connection stays open, want Connection: close after an oversized body")
+	}
+}
+
+func TestAccessLogNamesTheRoute(t *testing.T) {
+	logs := &logBuffer{}
+	server := newTestServerWithConfig(t, Config{
+		Database: fakeDatabase{},
+		Frontend: builtFrontend,
+		Logger:   slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+	})
+
+	want := map[string]string{"/api/health": "GET /api/health", "/settings/security": "GET /"}
+	for path := range want {
+		response, err := doRequest(t, http.MethodGet, server.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		closeBody(t, response)
+	}
+
+	got := map[string]string{}
+	for _, record := range logs.records(t) {
+		if record["msg"] == "request" {
+			got[fmt.Sprint(record["path"])] = fmt.Sprint(record["pattern"])
+		}
+	}
+	for path, pattern := range want {
+		if got[path] != pattern {
+			t.Errorf("%s logged with pattern %q, want %q", path, got[path], pattern)
+		}
+	}
+}
+
+func TestAPIRequestsHaveADeadline(t *testing.T) {
+	var deadline time.Time
+	var ok bool
+	handler := withDeadline(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		deadline, ok = r.Context().Deadline()
+	}))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/health", nil))
+
+	if left := time.Until(deadline); !ok || left > requestTimeout || left < requestTimeout-time.Second {
+		t.Errorf("deadline in %v (set %v), want %v", left, ok, requestTimeout)
+	}
+}
+
+func TestIndexAnswersNotModified(t *testing.T) {
+	server := newTestServer(t, fakeDatabase{}, builtFrontend)
+
+	first, err := doRequest(t, http.MethodGet, server.URL+"/reviews/42", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeBody(t, first)
+	etag := first.Header.Get("ETag")
+	if etag == "" {
+		t.Fatal("index.html has no ETag")
+	}
+
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("If-None-Match", etag)
+	again, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeBody(t, again)
+	body, err := io.ReadAll(again.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.StatusCode != http.StatusNotModified || len(body) != 0 || again.Header.Get("Cache-Control") != "no-cache" {
+		t.Errorf("with If-None-Match: %d, %d bytes, Cache-Control %q; want 304 without a body, no-cache", again.StatusCode, len(body), again.Header.Get("Cache-Control"))
 	}
 }

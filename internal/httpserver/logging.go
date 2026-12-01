@@ -1,6 +1,8 @@
 package httpserver
 
 import (
+	"cmp"
+	"context"
 	"log/slog"
 	"net/http"
 	"time"
@@ -60,11 +62,25 @@ func headerWritten(w http.ResponseWriter) bool {
 	}
 }
 
+// patternKey holds where a router further in writes the route pattern it matched, for the access log: the API's
+// router serves a copy of the request (withClientIP adds to its context), so the pattern it sets on that copy
+// never reaches the request logRequests holds.
+type patternKey struct{}
+
+// recordPattern tells the access log the route pattern that served the request in ctx.
+func recordPattern(ctx context.Context, pattern string) {
+	if holder, ok := ctx.Value(patternKey{}).(*string); ok {
+		*holder = pattern
+	}
+}
+
 func logRequests(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		recorder := &statusRecorder{ResponseWriter: w}
 		completed := false
+		matched := new(string)
+		r = r.WithContext(context.WithValue(r.Context(), patternKey{}, matched))
 
 		// Deferred so requests aborted by a panic, such as http.ErrAbortHandler, are logged too.
 		defer func() {
@@ -83,7 +99,7 @@ func logRequests(logger *slog.Logger, next http.Handler) http.Handler {
 				"path", r.URL.Path,
 				// The address the connection came from: behind a reverse proxy, the proxy's.
 				"remote_addr", r.RemoteAddr,
-				"pattern", r.Pattern,
+				"pattern", cmp.Or(*matched, r.Pattern),
 				"status", status,
 				"duration_ms", float64(time.Since(start).Microseconds()) / 1000,
 			}

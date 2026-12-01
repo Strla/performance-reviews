@@ -2,6 +2,7 @@
 package httpserver
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/strla/performance-reviews/internal/api"
 	"github.com/strla/performance-reviews/internal/auth"
@@ -100,7 +102,7 @@ func New(config Config) (http.Handler, error) {
 	site.Handle("GET /", frontendHandler(config.Frontend))
 
 	root := http.NewServeMux()
-	root.Handle("/api/", crossOrigin(withClientIP(clientip.NewResolver(config.TrustedProxies, logger), apiRoutes(apiMux))))
+	root.Handle("/api/", crossOrigin(withClientIP(clientip.NewResolver(config.TrustedProxies, logger), withDeadline(apiRoutes(apiMux)))))
 	root.Handle("/", site)
 
 	return withMiddleware(logger, config.AppURL.Scheme == "https", root), nil
@@ -130,6 +132,20 @@ func setSecurityHeaders(https bool, next http.Handler) http.Handler {
 		}
 
 		next.ServeHTTP(w, r)
+	})
+}
+
+// requestTimeout is how long an API request may take before its context is cancelled: database queries, waits
+// for a pooled connection and calls to the identity provider then stop, well before the server's 60-second
+// write timeout. Postgres's own statement and transaction timeouts start only once a connection is in hand.
+const requestTimeout = 30 * time.Second
+
+// withDeadline cancels each request's context after requestTimeout.
+func withDeadline(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+		defer cancel()
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 

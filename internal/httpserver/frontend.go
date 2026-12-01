@@ -1,9 +1,13 @@
 package httpserver
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"io/fs"
 	"net/http"
 	"strings"
+	"time"
 )
 
 const (
@@ -15,6 +19,7 @@ const (
 
 func frontendHandler(dist fs.FS) http.Handler {
 	files := http.FileServerFS(dist)
+	index := readIndex(dist)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(r.URL.Path, "/")
@@ -33,20 +38,38 @@ func frontendHandler(dist fs.FS) http.Handler {
 			return
 		}
 
-		serveIndex(w, dist)
+		index.serve(w, r)
 	})
 }
 
-func serveIndex(w http.ResponseWriter, dist fs.FS) {
-	index, err := fs.ReadFile(dist, indexFile)
+// indexPage is the frontend's index.html, read once: the embedded frontend never changes while the server runs.
+type indexPage struct {
+	content []byte
+	etag    string
+}
+
+func readIndex(dist fs.FS) indexPage {
+	content, err := fs.ReadFile(dist, indexFile)
 	if err != nil {
+		return indexPage{}
+	}
+
+	sum := sha256.Sum256(content)
+	return indexPage{content: content, etag: `"` + hex.EncodeToString(sum[:16]) + `"`}
+}
+
+// serve sends index.html for every page of the app. Browsers check it again on each visit (no-cache), and the
+// ETag lets an unchanged page answer 304 without a body.
+func (i indexPage) serve(w http.ResponseWriter, r *http.Request) {
+	if i.content == nil {
 		http.Error(w, "The frontend has not been built. Run `make web`.", http.StatusServiceUnavailable)
 		return
 	}
 
 	w.Header().Set("Cache-Control", revalidateEveryTime)
+	w.Header().Set("ETag", i.etag)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write(index)
+	http.ServeContent(w, r, indexFile, time.Time{}, bytes.NewReader(i.content))
 }
 
 func isFile(dist fs.FS, name string) bool {

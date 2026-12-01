@@ -89,6 +89,11 @@ func (s *Sender) Send(ctx context.Context, message Message) error {
 	m.SetBodyString(gomail.TypeTextPlain, message.Body)
 
 	if err := s.client.DialAndSendWithContext(ctx, m); err != nil {
+		if m.IsDelivered() {
+			// The server took the message; only saying goodbye failed. Sending it again would deliver a second
+			// email, and for a sign-in code a second code that replaces the first.
+			return nil
+		}
 		return fmt.Errorf("send email: %w", err)
 	}
 
@@ -98,13 +103,12 @@ func (s *Sender) Send(ctx context.Context, message Message) error {
 // IsTemporary reports whether err, from Send, may pass if the email is sent again later: the server could not
 // be reached, or answered with a temporary (4xx) failure. A refused recipient or sign-in is not temporary.
 func IsTemporary(err error) bool {
-	var sendErr *gomail.SendError
-	if errors.As(err, &sendErr) {
+	if sendErr, ok := errors.AsType[*gomail.SendError](err); ok {
 		return sendErr.IsTemp() || sendErr.Reason == gomail.ErrConnCheck || sendErr.Reason == gomail.ErrSMTPReset
 	}
 
-	var netErr net.Error
-	return errors.As(err, &netErr) || errors.Is(err, context.DeadlineExceeded)
+	_, isNetErr := errors.AsType[net.Error](err)
+	return isNetErr || errors.Is(err, context.DeadlineExceeded)
 }
 
 // CodeLifetime is how long a sign-in code works; the email says so.
