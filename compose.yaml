@@ -112,7 +112,7 @@ services:
   # It runs only with the mail profile, which .env.example turns on with COMPOSE_PROFILES=mail. Its SMTP port is
   # published too, for running the app outside compose.
   mailpit:
-    image: axllent/mailpit:v1.34.0@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
+    image: axllent/mailpit:v1.35.0@sha256:e8e223dffcee725fc0e54371980e4c640a8994bcc38426a381f71988ef0749ec
     profiles: [mail]
     restart: unless-stopped
     logging: *logging
