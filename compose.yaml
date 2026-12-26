@@ -81,7 +81,7 @@ services:
 
   db:
     # Images are pinned by digest, which Dependabot updates; the tests run the db and mailpit images named here.
-    image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
+    image: postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
     restart: unless-stopped
     logging: *logging
     # The entrypoint starts as root to set file owners, then switches to the postgres user, so the database keeps
